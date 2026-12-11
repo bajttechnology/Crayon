@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Crayon – Draw. Edit. Create.</title>
+<meta name="description" content="Crayon is a simple, modern drawing and image editing app for Windows, with layers, transparency and private AI tools.">
+<link rel="icon" href="img/crayon.ico">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@300;400&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#1b1b1b;--s1:#2a2a2a;--s2:#323232;--tx:#e6e6e6;--mu:#9b9b9b;--ac:#2680eb;--gl:rgba(50,50,50,.55);--bd:rgba(255,255,255,.1);--gr:rgba(255,255,255,.045);--mx:50vw;--my:30vh;--px:0;--py:0}
+[data-theme=light]{--bg:#f0f0f0;--s1:#f8f8f8;--s2:#d6d6d6;--tx:#222;--mu:#666;--ac:#1473e6;--gl:rgba(255,255,255,.6);--bd:rgba(0,0,0,.1);--gr:rgba(0,0,0,.06)}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--tx);font:400 18px/1.6 "Source Sans 3","Source Sans Pro","Segoe UI",system-ui,sans-serif;overflow:hidden;transition:background .5s,color .5s}
+::selection{background:var(--ac);color:#fff}
+body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;background:radial-gradient(520px circle at var(--mx) var(--my),color-mix(in srgb,var(--ac) 22%,transparent),transparent 70%)}
+.gridbg{position:fixed;inset:0;z-index:0;pointer-events:none;background-image:linear-gradient(var(--gr) 1px,transparent 1px),linear-gradient(90deg,var(--gr) 1px,transparent 1px);background-size:56px 56px;-webkit-mask-image:radial-gradient(650px circle at var(--mx) var(--my),#000,rgba(0,0,0,.45));mask-image:radial-gradient(650px circle at var(--mx) var(--my),#000,rgba(0,0,0,.45))}
+h1,h2,h3,h4,b,strong{font-weight:400}
+.amb{position:fixed;inset:-10%;z-index:0;pointer-events:none;background:radial-gradient(40vw circle at 15% 25%,color-mix(in srgb,var(--ac) 16%,transparent),transparent 70%),radial-gradient(35vw circle at 85% 80%,color-mix(in srgb,var(--ac) 10%,transparent),transparent 70%);transform:translate(calc(var(--px)*-40px),calc(var(--py)*-40px));transition:transform .4s ease-out}
+#intro{position:fixed;inset:0;z-index:100;background:var(--bg);display:grid;place-items:center;transition:opacity .9s,transform 1.1s cubic-bezier(.7,0,.2,1)}
+#intro.out{opacity:0;transform:scale(1.6);pointer-events:none}
+#intro h1{margin:0;font-size:clamp(64px,17vw,220px);font-weight:300;letter-spacing:-.04em;display:flex}
+#intro span{display:inline-block;opacity:0;transform:translateY(60%) scale(.8);filter:blur(16px);animation:l 1s cubic-bezier(.2,.8,.2,1) forwards;background:linear-gradient(120deg,var(--tx) 30%,var(--ac));-webkit-background-clip:text;background-clip:text;color:transparent}
+@keyframes l{to{opacity:1;transform:none;filter:none}}
+#nav{position:fixed;top:16px;left:50%;z-index:50;display:flex;align-items:center;gap:6px;padding:6px;border-radius:999px;background:var(--gl);backdrop-filter:blur(28px) saturate(1.8);-webkit-backdrop-filter:blur(28px) saturate(1.8);border:1px solid var(--bd);box-shadow:0 10px 40px -10px #0008,inset 0 1px 0 rgba(255,255,255,.15);transform:translate(-50%,-140%);transition:transform 1s cubic-bezier(.2,.9,.2,1) .2s;max-width:calc(100vw - 16px);overflow:hidden}
+.ready #nav{transform:translate(-50%,0)}
+#nav::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(180px circle at var(--nx,50%) 0,rgba(255,255,255,.22),transparent 70%)}
+.brand{display:flex;align-items:center;gap:8px;padding:4px 14px 4px 8px;font-weight:400;cursor:pointer;white-space:nowrap}
+.brand img{width:26px;height:26px;border-radius:6px}
+#tabs{position:relative;display:flex;gap:2px;overflow-x:auto;scrollbar-width:none}
+#ind{position:absolute;top:0;bottom:0;border-radius:999px;background:color-mix(in srgb,var(--ac) 85%,transparent);box-shadow:0 4px 18px -4px var(--ac);transition:left .55s cubic-bezier(.3,1.35,.5,1),width .55s cubic-bezier(.3,1.35,.5,1)}
+nav button{position:relative;border:0;background:none;color:var(--tx);font:400 15px "Source Sans 3",sans-serif;padding:9px 16px;border-radius:999px;cursor:pointer;white-space:nowrap;transition:color .3s}
+nav button.on{color:#fff}
+#th{margin-left:4px;border:1px solid var(--bd)}
+.view{position:fixed;inset:0;z-index:2;overflow-y:hidden;opacity:0;visibility:hidden;transform:scale(.96);transition:opacity .6s,transform .8s cubic-bezier(.2,.8,.2,1),visibility 0s .6s;scrollbar-width:thin}
+.view.on{opacity:1;visibility:visible;transform:none;transition-delay:0s}
+.stage{position:fixed;inset:0;display:grid;place-content:center;text-align:center;padding:0 5vw;pointer-events:none}
+.stage .k{margin:0 0 6px;color:var(--ac);font-weight:400;letter-spacing:.18em;text-transform:uppercase;font-size:15px}
+.stage h2{margin:0;font-size:clamp(52px,11vw,170px);line-height:1;font-weight:300;letter-spacing:-.03em;background:linear-gradient(120deg,var(--tx) 35%,var(--ac));-webkit-background-clip:text;background-clip:text;color:transparent}
+.stage .s{margin:14px 0 0;font-size:clamp(20px,2.6vw,32px);font-weight:300;color:var(--mu)}
+.stage .h{margin-top:48px;font-size:14px;color:var(--mu);letter-spacing:.12em;text-transform:uppercase;animation:b 2.4s ease-in-out infinite}
+@keyframes b{50%{transform:translateY(8px);opacity:.5}}
+.body{position:relative;max-width:1280px;margin:0 auto;padding:92px 4vw 0;opacity:0;pointer-events:none}
+h3{font-size:clamp(28px,3.6vw,46px);line-height:1.1;margin:0 0 14px;letter-spacing:-.02em;font-weight:300}
+p{margin:0 0 14px;color:var(--mu)}
+.lead{font-size:clamp(22px,2.6vw,32px);line-height:1.35;font-weight:300;color:var(--tx);max-width:880px;margin:0 0 26px}
+.rv{opacity:0;transform:translateY(60px) scale(.94);filter:blur(10px);transition:opacity .9s ease,transform 1s cubic-bezier(.2,.8,.2,1),filter .9s ease;transition-delay:var(--d,0s)}
+.rv.in{opacity:1;transform:none;filter:none}
+.card{position:relative;background:var(--gl);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid var(--bd);border-radius:24px;padding:26px;overflow:hidden;transition:border-color .3s}
+.card::before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(320px circle at var(--x,50%) var(--y,-50%),color-mix(in srgb,var(--ac) 28%,transparent),transparent 65%);opacity:0;transition:opacity .35s}
+.card:hover::before{opacity:1}.card:hover{border-color:color-mix(in srgb,var(--ac) 55%,transparent)}
+.card h4{margin:0 0 6px;font-size:22px;font-weight:400;position:relative}.card p{margin:0;position:relative}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px}
+.shot{margin:0;border-radius:20px;overflow:hidden;border:1px solid var(--bd);background:var(--s1);box-shadow:0 40px 80px -40px #000c;aspect-ratio:16/10;position:relative;transition:transform .2s ease-out;will-change:transform}
+.shot img{width:100%;height:100%;object-fit:cover;display:block}
+.shot.miss{display:grid;place-items:center;border-style:dashed;color:var(--mu);font-size:15px}
+.shot.miss img{display:none}.shot.miss::after{content:attr(data-f)}
+.cmp{cursor:ew-resize;touch-action:pan-y}.cmp .af{position:absolute;inset:0;clip-path:inset(0 0 0 var(--c,50%))}
+.cmp .ln{position:absolute;top:0;bottom:0;left:var(--c,50%);width:3px;margin-left:-1.5px;background:#fff;box-shadow:0 0 22px var(--ac)}
+.cmp b{position:absolute;top:14px;padding:4px 14px;border-radius:999px;background:var(--gl);backdrop-filter:blur(14px);border:1px solid var(--bd);font-size:14px}
+.row{display:grid;grid-template-columns:1fr 1.3fr;gap:36px;align-items:center;margin:0 0 54px}
+.row.rev>:first-child{order:2}
+.kick{color:var(--ac);font-weight:400;letter-spacing:.14em;text-transform:uppercase;font-size:14px;margin-bottom:8px}
+.btns{display:flex;flex-wrap:wrap;gap:14px;margin:24px 0 40px}
+.btn{display:inline-block;padding:15px 32px;border-radius:999px;font:400 17px "Source Sans 3",sans-serif;color:var(--tx);text-decoration:none;background:var(--gl);backdrop-filter:blur(18px);border:1px solid var(--bd);transition:box-shadow .3s,background .3s}
+.btn.p{background:var(--ac);color:#fff;border-color:transparent;box-shadow:0 12px 36px -10px var(--ac)}
+.btn:hover{box-shadow:0 14px 44px -8px var(--ac)}
+.chips{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 40px}
+.chips span{padding:9px 18px;border-radius:999px;background:var(--gl);border:1px solid var(--bd);font-weight:400;font-size:15px}
+.big{text-align:center;padding:40px 24px;margin-bottom:18px}
+.big h3{font-size:clamp(34px,5vw,64px)}.big .btns{justify-content:center;margin:28px 0 12px}
+.meta{font-size:15px;color:var(--mu)}
+ul.n{margin:0;padding-left:20px;color:var(--mu)}ul.n li{margin:8px 0}
+dl{margin:0;position:relative}dl div{display:flex;justify-content:space-between;gap:24px;padding:9px 0;border-bottom:1px solid var(--bd);font-size:16px}
+dl div:last-child{border:0}dt{color:var(--mu);flex:none}dd{margin:0;text-align:right}
+.tg{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px;margin-bottom:24px}.tg h4{margin-bottom:12px;color:var(--ac)}
+footer{margin-top:50px;padding:24px 0 36px;border-top:1px solid var(--bd);text-align:center;font-size:14px;color:var(--mu)}
+@media(max-width:800px){.row{grid-template-columns:1fr;gap:24px;margin-bottom:70px}.row.rev>:first-child{order:0}.brand b{display:none}.tg{grid-template-columns:1fr}dl div{flex-direction:column;gap:2px}dd{text-align:left}}
+</style>
+</head>
+<body>
+<div class="amb"></div><div class="gridbg"></div>
+<div id="intro"><h1 id="iw"></h1></div>
+
+<nav id="nav">
+  <a class="brand" data-v="home"><img src="img/crayon.ico" alt=""><b>Crayon</b></a>
+  <div id="tabs"><i id="ind"></i>
+    <button data-v="home">Home</button><button data-v="features">Features</button><button data-v="ai">AI Tools</button><button data-v="download">Download</button><button data-v="tech">Technical information</button>
+  </div>
+  <button id="th">Light</button>
+</nav>
+
+<section class="view" id="home">
+  <div class="stage"><p class="k">Version 1.4 · for Windows</p><h2>Crayon</h2><p class="s">Draw. Edit. Create.</p></div>
+  <div class="body">
+    <p class="lead rv">Crayon is a simple, modern drawing and image editing app. Sketch an idea, color a picture with your kids or polish a photo – without the complexity.</p>
+    <div class="rv"><figure class="shot" data-f="img/hero-main.png"><img src="img/hero-main.png" alt="Crayon main window"></figure></div>
+    <div class="btns rv" style="margin-top:26px"><a class="btn p" data-dl download>Download for Windows</a><a class="btn" data-repo target="_blank" rel="noopener">View on GitHub</a></div>
+    <div class="grid" id="why" style="margin-bottom:20px"></div>
+  </div>
+</section>
+
+<section class="view" id="features">
+  <div class="stage"><p class="k">Features</p><h2>Made to be simple.</h2><p class="s">Powerful tools, without the clutter.</p></div>
+  <div class="body" id="fb"></div>
+</section>
+
+<section class="view" id="ai">
+  <div class="stage"><p class="k">AI Tools</p><h2>Smart. And private.</h2><p class="s">AI that runs on your own PC.</p></div>
+  <div class="body">
+    <div class="row"><div class="rv"><div class="kick">Background removal</div><h3>Cut out anything in one click.</h3><p>Choose a quality level, soften the edge if you like, and Crayon lifts your subject off its background. The result lands on a new layer and your original stays safe.</p><p>Move your mouse across the picture to see the difference.</p></div>
+      <div class="rv"><div class="shot cmp" data-f="img/bg-before.png + img/bg-after.png"><img src="img/bg-before.png" alt="Before"><img class="af" src="img/bg-after.png" alt="After"><i class="ln"></i><b style="left:14px">Before</b><b style="right:14px">After</b></div></div></div>
+    <div id="st"></div>
+    <div class="card rv" style="margin-bottom:18px"><h4>Your images never leave your computer.</h4><p>Everything is processed locally. Nothing is uploaded, and there is no cloud and no account.</p></div>
+    <div class="card rv"><h4>Good to know</h4><ul class="n"><li>The first time you use an AI tool, Crayon downloads its model – an internet connection is needed once. After that it works offline.</li><li>The background removal models are licensed for non-commercial use only.</li></ul></div>
+  </div>
+</section>
+
+<section class="view" id="download">
+  <div class="stage"><p class="k">Download</p><h2>Get Crayon.</h2><p class="s">For Windows.</p></div>
+  <div class="body">
+    <div class="card big rv"><div class="kick">Crayon 1.4</div><h3>Start creating today.</h3><p>Installs in moments and starts right away.</p>
+      <div class="btns"><a class="btn p" data-dl download>Download for Windows</a><a class="btn" data-repo target="_blank" rel="noopener">View source on GitHub</a></div>
+      <p class="meta">Windows only · about 57 MB · Open source</p></div>
+    <div class="card rv"><h4>Good to know</h4><ul class="n"><li>Crayon is available for Windows only.</li><li>AI tools need an internet connection the first time you use them.</li><li>Background removal models are for non-commercial use only.</li><li>The full source code is public, so you can check how Crayon works.</li></ul></div>
+  </div>
+</section>
+
+<section class="view" id="tech">
+  <div class="stage"><p class="k">Technical information</p><h2>Under the hood.</h2><p class="s">For the curious.</p></div>
+  <div class="body"><div class="tg" id="tg"></div></div>
+</section>
+
+<script>
+// ===== SET YOUR LINKS HERE =====
+const REPO_URL = "https://github.com/bajttechnology/Crayon";
+const DOWNLOAD_URL = "https://github.com/bajttechnology/Crayon/releases/download/1.4/crayon-1.4_setup.exe";
+// ===============================
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)],cl=(v,a=0,b=1)=>Math.min(b,Math.max(a,v));
+$$('[data-repo]').forEach(a=>a.href=REPO_URL);$$('[data-dl]').forEach(a=>a.href=DOWNLOAD_URL);
+
+const fig=(f,alt)=>`<div class="rv"><figure class="shot" data-f="img/${f}"><img src="img/${f}" alt="${alt}"></figure></div>`;
+const row=(i,k,h,p,f)=>`<div class="row${i%2?' rev':''}"><div class="rv"><div class="kick">${k}</div><h3>${h}</h3><p>${p}</p></div>${fig(f,h)}</div>`;
+$('#why').innerHTML=[["17 tools","From pencil to spray, shapes to text."],["Layers","Full layer support, with transparency."],["Private AI","Remove backgrounds and restyle images on your own PC."],["Dark & light","Pick the look that suits your eyes."],["English & Slovak","Switch the language on the fly."],["Open source","See for yourself on GitHub."]].map(([h,p])=>`<div class="card rv"><h4>${h}</h4><p>${p}</p></div>`).join('');
+$('#fb').innerHTML=[
+["Tools","17 tools. Zero clutter.","Pencil, brush, wax crayon, highlighter and spray – plus eraser, fill, color picker, shapes and a full text tool. Make them as tiny or as huge as you like.","tools.png"],
+["Layers","Layers and transparency.","Stack your drawing in layers, reorder them, hide them or fade them out. Transparent areas are clearly shown, so you always know what is what.","layers.png"],
+["Color","Your colors, your way.","Pick from a ready-made palette, reuse your recent colors or mix a custom shade with a precise color picker.","colors.png"],
+["Coloring","Coloring templates.","Seven ready-to-color pictures: house, butterfly, flowers, fish, rocket, medieval castle and excavator. The outlines stay on top, so coloring stays neat – perfect for kids.","templates.png"],
+["Look & feel","Dark or light. English or Slovak.","Switch the theme and the language any time, right inside the app.","light-mode.png"]
+].map((r,i)=>row(i,...r)).join('')+`<div class="chips">${["Autosave","Undo & redo","Copy & paste with Windows","Smooth zoom","Recent projects"].map(c=>`<span class="rv">${c}</span>`).join('')}</div>`;
+$('#st').innerHTML=row(1,"Style transfer","Give any picture a new look.","Borrow the style of another image and apply it to your own. Choose how strong the effect is and how detailed the result should be – then save it as a new layer or replace the old one.","style-transfer.png");
+
+const T=[["About",[["Version","1.4"],["Platform","Windows"],["Developer","Bajt Technology"],["Code","Written by Claude AI"],["License","GPL-3.0 (open source)"],["Installer size","≈ 57 MB"],["Languages","English, Slovak"],["Interface font","Source Sans Pro/3 (SIL OFL 1.1)"]]],
+["Files",[["Save as","PNG, JPG, .crn"],["Open","PNG, JPG, BMP, GIF, WebP, .crn"],["JPG export","Transparency replaced with white"],[".crn project","ZIP: metadata, one PNG per layer, composite, 256 px preview"],["Autosave","Every minute"],["Recent projects","Last 5"],["Settings","%APPDATA%\\Crayon\\nastavenia.json"]]],
+["Canvas & limits",[["Zoom","5 % – 3200 %"],["Pixel grid","From 800 % zoom"],["Max canvas","8000 px per side, 40 MP"],["Tool size","1 – 400 px"],["Layer opacity","5 – 100 %"],["Undo history","100 steps or ≈ 100 MB"],["Window","Opens maximized, min. 1180×700"]]],
+["Background removal",[["RMBG-2.0","≈ 1 GB, most accurate"],["ISNet","≈ 170 MB, fast"],["RMBG-1.4","≈ 175 MB, lightweight"],["Edge softening","0 – 5 px"],["Model license","BRIA AI, CC BY-NC 4.0"],["Download","First use, from GitHub (RMBG-1.4: Hugging Face), SHA-256 verified"],["Storage","~/.u2net"]]],
+["Style transfer",[["SANet","≈ 100 MB, converted to ONNX once"],["AdaIN","≈ 28 MB"],["Strength","10 – 100 %"],["Resolution","512, 768 or 1024 px"],["Origin","SANet: Park & Lee 2019 (impl. G. Brykin, MIT); AdaIN: Huang & Belongie 2017"]]],
+["AI processing & stack",[["Device","Auto: GPU via DirectML (NVIDIA, AMD, Intel), falls back to CPU"],["Runtime","onnxruntime"],["Built with","Python, tkinter, customtkinter"],["Graphics","Pillow, NumPy, ONNX"],["Clipboard","Windows API (ctypes)"]]]];
+$('#tg').innerHTML=T.map(([h,r])=>`<div class="card rv"><h4>${h}</h4><dl>${r.map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl></div>`).join('');
+$('#home .body').insertAdjacentHTML('beforeend','');
+$$('.body').forEach(b=>b.insertAdjacentHTML('beforeend','<footer>© Bajt Technology · Crayon 1.4 · Open source</footer>'));
+$$('.shot img').forEach(i=>i.onerror=()=>i.parentNode.classList.add('miss'));
+
+// ===== views & scroll-zoom =====
+const V={};let cur='home',ready=false;
+$$('.view').forEach(el=>V[el.id]={el,st:$('.stage',el),bd:$('.body',el),t:0,c:0});
+const ind=$('#ind');
+function mark(){const b=$(`#tabs button[data-v=${cur}]`);$$('#tabs button').forEach(x=>x.classList.toggle('on',x===b));if(b){ind.style.left=b.offsetLeft+'px';ind.style.width=b.offsetWidth+'px';b.scrollIntoView({block:'nearest',inline:'center'})}}
+function go(id){if(!V[id])return;V[cur].el.classList.remove('on');cur=id;const v=V[id];v.t=v.c=0;v.el.scrollTop=0;$$('.rv',v.el).forEach(e=>e.classList.remove('in'));v.el.classList.add('on');mark();history.replaceState(null,'','#'+id)}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(b&&ready)go(b.dataset.v)});
+function reveal(v){let n=0;$$('.rv:not(.in)',v.el).forEach(e=>{if(e.getBoundingClientRect().top<innerHeight*.92){e.style.setProperty('--d',(n++*.09)+'s');e.classList.add('in')}})}
+function tick(){const v=V[cur];if(v){v.c+=(v.t-v.c)*.1;if(Math.abs(v.t-v.c)<.001)v.c=v.t;const c=v.c;
+ v.st.style.transform=`scale(${1+c*c*6})`;v.st.style.opacity=Math.max(0,1-c*1.5);v.st.style.filter=`blur(${c*14}px)`;
+ v.bd.style.opacity=cl((c-.3)/.6);v.bd.style.transform=`scale(${.88+.12*c}) translateY(${(1-c)*60}px)`;v.bd.style.pointerEvents=c>.9?'auto':'none';
+ v.el.style.overflowY=v.t>=1?'auto':'hidden';if(c>.55)reveal(v)}requestAnimationFrame(tick)}
+const step=(d,e)=>{const v=V[cur];if(!ready||!v)return;if((d>0&&v.t<1)||(d<0&&v.t>0&&v.el.scrollTop<=0)){e.preventDefault();v.t=cl(v.t+d)}};
+addEventListener('wheel',e=>step(e.deltaY/1000,e),{passive:false});
+let ty=0;addEventListener('touchstart',e=>ty=e.touches[0].clientY,{passive:true});
+addEventListener('touchmove',e=>{const y=e.touches[0].clientY;step((ty-y)/350,e);ty=y},{passive:false});
+addEventListener('keydown',e=>{if(['ArrowDown','PageDown',' '].includes(e.key))step(.35,e)});
+addEventListener('resize',mark);
+
+// ===== cursor reactions =====
+const root=document.documentElement;let hot=null;
+addEventListener('pointermove',e=>{
+ root.style.setProperty('--mx',e.clientX+'px');root.style.setProperty('--my',e.clientY+'px');
+ root.style.setProperty('--px',(e.clientX/innerWidth-.5)*2);root.style.setProperty('--py',(e.clientY/innerHeight-.5)*2);
+ const n=$('#nav').getBoundingClientRect();$('#nav').style.setProperty('--nx',(e.clientX-n.left)+'px');
+ const c=e.target.closest('.card,.shot');if(c){const r=c.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;c.style.setProperty('--x',x+'px');c.style.setProperty('--y',y+'px');
+  if(c.classList.contains('shot')&&!c.classList.contains('cmp'))c.style.transform=`perspective(1000px) rotateX(${(.5-y/r.height)*8}deg) rotateY(${(x/r.width-.5)*10}deg) scale(1.015)`;
+  if(c.classList.contains('cmp'))c.style.setProperty('--c',cl(x/r.width,0,1)*100+'%')}
+ $$('.shot:not(.cmp)').forEach(s=>{if(s!==c)s.style.transform=''});
+ const b=e.target.closest('.btn');if(hot&&hot!==b)hot.style.translate='';
+ if(b){const r=b.getBoundingClientRect();b.style.translate=`${(e.clientX-r.left-r.width/2)*.18}px ${(e.clientY-r.top-r.height/2)*.3}px`}hot=b});
+document.addEventListener('pointerleave',()=>{$$('.shot').forEach(s=>s.style.transform='');if(hot)hot.style.translate=''});
+
+// ===== theme =====
+$('#th').onclick=()=>{const l=root.dataset.theme!=='light';root.dataset.theme=l?'light':'dark';$('#th').textContent=l?'Dark':'Light'};
+
+// ===== intro =====
+$('#iw').innerHTML=[..."Crayon"].map((ch,i)=>`<span style="animation-delay:${.15+i*.1}s">${ch}</span>`).join('');
+const h=location.hash.slice(1);if(V[h])cur=h;
+setTimeout(()=>{$('#intro').classList.add('out');document.body.classList.add('ready');V[cur].el.classList.add('on');mark();setTimeout(()=>{ready=true;$('#intro').remove()},900)},2400);
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Konfigurácia, používateľské nastavenia a správa písiem aplikácie Crayon 1.4.
+"""Konfigurácia, používateľské nastavenia a správa písiem aplikácie Crayon 1.5.
 
 Tento modul neobsahuje používateľské rozhranie ani kresliace algoritmy.
 Vstavané binárne dáta písiem sú oddelené v module font_data.py.
@@ -17,7 +17,7 @@ import customtkinter as ctk
 from PIL import Image
 
 APP_NAME = "Crayon"
-APP_VERSION = "1.4"
+APP_VERSION = "1.5"
 CRN_MAGIC = "crayon-kresba"
 CRN_VERZIA = 3
 PSTK_MAGIC = "pastelka-kresba"      # staré súbory z Pastelky (.pstk) sa stále dajú otvoriť
@@ -74,14 +74,14 @@ PALETTE = _make_palette()
 # (id, popisok, klávesová skratka)
 TOOLS = [
     ("select", "Výber voľnou rukou", "V"), ("rectsel", "Obdĺžnikový výber", "Q"),
-    ("pencil", "Ceruzka", "P"), ("brush", "Štetec", "B"), ("crayon", "Pastelka", "C"),
+    ("pencil", "Ceruzka", "P"), ("brush", "Štetec", "B"), ("crayon", "Pastelka", "C"), ("fixka", "Fixka", "F"),
     ("marker", "Zvýrazňovač", "M"), ("spray", "Sprej", "S"), ("eraser", "Guma", "E"),
     ("fill", "Vedro (vyplnenie)", "G"), ("picker", "Pipeta", "I"),
     ("line", "Čiara", "L"), ("curve", "Krivka / oblúk", "U"), ("rect", "Štvorec", "R"),
     ("triangle", "Trojuholník", "T"), ("ellipse", "Kruh", "O"), ("star", "Hviezda", "H"),
     ("text", "Text", "A"),
 ]
-TOOL_GROUPS = [("select", "rectsel"), ("pencil", "brush", "crayon", "marker", "spray", "eraser"),
+TOOL_GROUPS = [("select", "rectsel"), ("pencil", "brush", "crayon", "fixka", "marker", "spray", "eraser"),
                ("fill", "picker"), ("line", "curve", "rect", "triangle", "ellipse", "star"), ("text",)]
 TOOL_HINTS = {
     "select": "Obkresli oblasť voľnou rukou. Potom ju môžeš presúvať a meniť jej veľkosť. Enter = potvrdiť, Del = vymazať.",
@@ -93,9 +93,9 @@ TOOL_HINTS = {
     "text": "Ťahaním nakresli rámček a píš. Enter = nový riadok · Ctrl+Enter alebo klik mimo = potvrdiť · "
             "Esc = zrušiť · rámček posúvaš za jeho okraj.",
 }
-FREEHAND = ("pencil", "brush", "crayon", "marker", "eraser")
+FREEHAND = ("pencil", "brush", "crayon", "fixka", "marker", "eraser")
 SHAPES = ("line", "curve", "rect", "triangle", "ellipse", "star")
-RING_TOOLS = ("pencil", "brush", "crayon", "marker", "eraser", "spray")
+RING_TOOLS = ("pencil", "brush", "crayon", "fixka", "marker", "eraser", "spray")
 
 # Písmo: Source Sans Pro. (Ak by sa vstavané písmo nenačítalo, použije sa náhradné – pozri resolve_fonts.)
 # (Ak by sa vstavané písma nenačítali, použije sa náhradné – pozri resolve_fonts.)

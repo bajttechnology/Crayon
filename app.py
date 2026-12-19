@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Hlavná trieda aplikácie Crayon 1.4.
+"""Hlavná trieda aplikácie Crayon 1.5.
 
 Používateľské rozhranie a koordinácia nástrojov sú tu; jednotlivé oblasti
 funkcionality sú rozdelené do samostatných mixinov a modulov.
@@ -38,6 +38,7 @@ from dialogs import (
     AboutDialog, ColorDialog, DropMenu, Dropdown, FIELD_BG, TemplateDialog, Tooltip,
 )
 from templates import TEMPLATES, render_template
+from adjust_tab import AdjustMixin
 from canvas_view import CanvasViewMixin
 from clipboard import ClipboardMixin
 from file_manager import FileManagerMixin
@@ -53,6 +54,7 @@ __all__ = ["CrayonApp"]
 
 
 class CrayonApp(
+    AdjustMixin,
     FileManagerMixin,
     LayerMixin,
     SelectionMixin,
@@ -296,7 +298,7 @@ class CrayonApp(
                                   corner_radius=4, fg_color="transparent", hover_color=BTN_HOVER,
                                   border_width=0, command=lambda t=tid: self.set_tool(t))
                 b.grid(row=r, column=0, pady=1, padx=7)
-                Tooltip(b, "%s  (%s)" % (label, key))
+                Tooltip(b, lambda l=label, k=key: "%s  (%s)" % (translate(l), k))
                 self.tool_btns[tid] = b
                 r += 1
         ctk.CTkFrame(self, width=1, corner_radius=0, fg_color=BTN_BORDER).grid(row=4, column=1, sticky="ns")
@@ -329,13 +331,13 @@ class CrayonApp(
         right.grid_columnconfigure(0, weight=1)
         tabbar = ctk.CTkFrame(right, height=36, corner_radius=0, fg_color="transparent")
         tabbar.grid(row=0, column=0, sticky="ew")
-        tabbar.grid_columnconfigure((0, 1, 2), weight=1)
+        tabbar.grid_columnconfigure((0, 1, 2, 3), weight=1)
         self.tab_btns, self.tab_marks = {}, {}
-        for i, (key, label) in enumerate((("layers", "Vrstvy"), ("colors", "Farby"), ("ai", "AI Funkcie"))):
+        for i, (key, label) in enumerate((("layers", "Vrstvy"), ("colors", "Farby"), ("adjust", "Korekcie"), ("ai", "AI Funkcie"))):
             cell = ctk.CTkFrame(tabbar, fg_color="transparent", corner_radius=0)
             cell.grid(row=0, column=i, sticky="ew")
             b = ctk.CTkButton(cell, text=label, height=33, corner_radius=0, fg_color="transparent",
-                              hover_color=BTN_HOVER, text_color=TEXT_SOFT, font=F(13, True), border_width=0,
+                              hover_color=BTN_HOVER, text_color=TEXT_SOFT, font=F(12, True), border_width=0,
                               command=lambda k=key: self.show_tab(k))
             b.pack(fill="x")
             mark = ctk.CTkFrame(cell, height=2, corner_radius=0, fg_color="transparent")
@@ -347,12 +349,13 @@ class CrayonApp(
         holder.grid_rowconfigure(0, weight=1)
         holder.grid_columnconfigure(0, weight=1)
         self.tabs = {}
-        for key in ("layers", "colors", "ai"):
+        for key in ("layers", "colors", "adjust", "ai"):
             fr = ctk.CTkFrame(holder, corner_radius=0, fg_color="transparent")
             fr.grid(row=0, column=0, sticky="nsew")
             self.tabs[key] = fr
         self._build_layers_tab(self.tabs["layers"])
         self._build_colors_tab(self.tabs["colors"])
+        self._build_adjust_tab(self.tabs["adjust"])
         self._build_ai_tab(self.tabs["ai"])
 
         # ---------- stavový riadok (riadok 6) ----------
@@ -1269,6 +1272,7 @@ class CrayonApp(
             "pencil": max(1.5, s * 0.35),
             "brush": s * 1.2,
             "crayon": s * 1.3,
+            "fixka": s * 0.8,
             "spray": s * 3.0,
             "marker": s * 2.0,
             "eraser": s * 1.8,
@@ -1417,6 +1421,8 @@ class CrayonApp(
         if self.space_down:
             self.pan_start(e)
             return
+        if self.adj is not None or self._adj_job is not None:
+            self.adj_commit()
         if self.pend:
             hit = self.pend_hit(e.x, e.y)
             if hit:

@@ -291,6 +291,13 @@ def _g_marker(d, ink):
     d.polygon([tip[0], tip[3], (60, 214), (84, 196)], fill=ink)
     d.line([(44, 226), (116, 226)], fill=ink, width=14)
 
+def _g_fixka(d, ink):
+    body = _rot_rect(150, 106, 124, 40, -45)
+    _outline(d, body, ink, 14)
+    d.polygon(_rot_rect(184, 72, 30, 40, -45), fill=ink)
+    d.polygon([(114, 158), (98, 142), (60, 196)], fill=ink)
+    d.line([(40, 226), (110, 226)], fill=ink, width=12)
+
 def _g_spray(d, ink):
     d.rounded_rectangle((60, 108, 142, 226), 14, outline=ink, width=14)
     d.rectangle((84, 66, 118, 104), fill=ink)
@@ -426,7 +433,7 @@ def _g_crop(d, ink):
     d.line([(28, 80), (176, 80), (176, 228)], fill=ink, width=20, joint="curve")
 
 GLYPHS = {
-    "select": _g_select, "rectsel": _g_rectsel, "pencil": _g_pencil, "brush": _g_brush, "crayon": _g_crayon, "marker": _g_marker,
+    "select": _g_select, "rectsel": _g_rectsel, "pencil": _g_pencil, "brush": _g_brush, "crayon": _g_crayon, "fixka": _g_fixka, "marker": _g_marker,
     "spray": _g_spray, "eraser": _g_eraser, "fill": _g_fill, "picker": _g_picker, "line": _g_line,
     "curve": _g_curve, "rect": _g_rect, "triangle": _g_triangle, "ellipse": _g_ellipse, "star": _g_star,
     "copy": _g_copy, "crop": _g_crop,

@@ -370,9 +370,28 @@ class FileManagerMixin:
         else:
             compose_layers(self.layers).save(p, "JPEG", quality=95, subsampling=0)
 
+    def confirm_flatten(self, ext, path):
+        """Viac vrstiev a formát bez vrstiev: upozorní, že sa vrstvy spoja a už sa nedajú upravovať."""
+        if ext == ".crn" or len(self.layers) < 2:
+            return True
+        key = _norm_path(path)
+        confirmed = self.__dict__.setdefault("_flat_ok", set())
+        if key in confirmed:
+            return True
+        label = "JPG" if ext in (".jpg", ".jpeg") else ext.lstrip(".").upper()
+        if not messagebox.askyesno(
+                APP_NAME, "Kresba má viac vrstiev. Formát %s ich spojí do jedného obrázka, takže ich obsah už "
+                          "nebudeš môcť upravovať.\n\nUložiť aj tak? Ak chceš vrstvy zachovať, ulož kresbu ako "
+                          "projekt Crayon (.crn)." % label, icon="warning", parent=self):
+            return False
+        confirmed.add(key)
+        return True
+
     def save(self):
         self.commit_pending()
         if self.path:
+            if not self.confirm_flatten(os.path.splitext(self.path)[1].lower(), self.path):
+                return False
             try:
                 self.write_file(self.path)
             except Exception as ex:
@@ -395,10 +414,10 @@ class FileManagerMixin:
         if ext0 not in [t[0] for t in self.SAVE_TYPES]:
             ext0 = ".png"
         types = sorted(self.SAVE_TYPES, key=lambda t: t[0] != ext0)          # posledný formát je predvolený
-        nm = "Moja kresba" if (self.name == "Nová kresba" or self.name.startswith("Šablóna")) else self.name
-        chosen = tk.StringVar(value=types[0][1])
+        nm = "" if (self.name == "Nová kresba" or self.name.startswith("Šablóna")) else self.name
+        chosen = tk.StringVar(value=translate(types[0][1]))
         p = filedialog.asksaveasfilename(
-            parent=self, title="Uložiť ako", initialdir=self._start_dir(), initialfile=safe_filename(nm) or "Moja kresba",
+            parent=self, title="Uložiť ako", initialdir=self._start_dir(), initialfile=safe_filename(nm),
             filetypes=[(lab, pat) for _e, lab, pat in types], typevariable=chosen)
         if not p:
             return False
@@ -413,13 +432,15 @@ class FileManagerMixin:
                 return False
         if ext not in (".png", ".jpg", ".jpeg", ".crn"):
             # názov bez (známej) prípony: použije sa formát vybraný v zozname typov súborov
-            by_label = {lab: e for e, lab, _pat in types}
+            by_label = {translate(lab): e for e, lab, _pat in types}
             ext = by_label.get(chosen.get(), types[0][0])
             p += ext
             if os.path.exists(p) and not messagebox.askyesno(
                     APP_NAME, "Súbor „%s“ už existuje.\n\nChceš ho nahradiť?" % os.path.basename(p),
                     icon="warning", parent=self):
                 return False
+        if not self.confirm_flatten(ext, p):
+            return False
         jpg_loss = ext in (".jpg", ".jpeg") and has_transparency(compose_layers(self.layers, transparent=True))
         try:
             self.write_file(p)

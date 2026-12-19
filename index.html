@@ -123,7 +123,7 @@ footer{margin-top:50px;padding:24px 0 36px;border-top:1px solid var(--bd);text-a
   <div class="body">
     <div class="card big rv"><div class="kick">Crayon 1.5</div><h3>Start creating today.</h3><p>Installs in moments and starts right away.</p>
       <div class="btns"><a class="btn p" data-dl download>Download for Windows</a><a class="btn" data-repo target="_blank" rel="noopener">View source on GitHub</a></div>
-      <p class="meta">Windows only · about 57 MB · Open source</p></div>
+      <p class="meta">Windows only · about 54 MB · Open source</p></div>
     <div class="card rv"><h4>Good to know</h4><ul class="n"><li>Crayon is available for Windows only.</li><li>AI tools need an internet connection the first time you use them.</li><li>Background removal models are for non-commercial use only.</li><li>The full source code is public, so you can check how Crayon works.</li></ul></div>
   </div>
 </section>
@@ -148,14 +148,14 @@ $('#fb').innerHTML=[
 ["Tools","18 tools. Zero clutter.","Pencil, brush, wax crayon, felt-tip pen and spray – plus marker, eraser, fill, color picker, shapes and a full text tool. Make them as tiny or as huge as you like.","tools.png"],
 ["Layers","Layers and transparency.","Stack your drawing in layers, reorder them, hide them or fade them out. Transparent areas are clearly shown, so you always know what is what.","layers.png"],
 ["Color","Your colors, your way.","Pick from a ready-made palette, reuse your recent colors or mix a custom shade with a precise color picker.","colors.png"],
-["SVG","Open SVG. Choose the detail.","Open SVG files at a custom resolution, choose a white or transparent background, and export the rasterized result as PNG or JPG. Ideal for accurate SVG-to-PNG/JPG conversion.","hero-main.png"],
-["Adjust","Make the image feel right.","A new adjustment panel provides exposure, contrast, saturation, hue, temperature, red/green/blue balance and sharpness controls for the active layer, plus quick black-and-white, invert and auto-contrast actions.","hero-main.png"],
+["SVG","Open SVG. Choose the detail.","Open SVG files at a custom resolution, choose a white or transparent background, and export the rasterized result as PNG or JPG. Ideal for accurate SVG-to-PNG/JPG conversion.","svg.png"],
+["Adjust","Make the image feel right.","A new adjustment panel provides exposure, contrast, saturation, hue, temperature, red/green/blue balance and sharpness controls for the active layer, plus quick black-and-white, invert and auto-contrast actions.","adjust.png"],
 ["Coloring","Coloring templates.","Seven ready-to-color pictures: house, butterfly, flowers, fish, rocket, medieval castle and excavator. The outlines stay on top, so coloring stays neat – perfect for kids.","templates.png"],
 ["Look & feel","Dark or light. English or Slovak.","Switch the theme and the language any time, right inside the app.","light-mode.png"]
 ].map((r,i)=>row(i,...r)).join('')+`<div class="chips">${["Autosave","Undo & redo","Copy & paste with Windows","Smooth zoom","Recent projects","Improved translations"].map(c=>`<span class="rv">${c}</span>`).join('')}</div>`;
 $('#st').innerHTML=row(1,"Style transfer","Give any picture a new look.","Borrow the style of another image and apply it to your own. Choose how strong the effect is and how detailed the result should be – then save it as a new layer or replace the old one.","style-transfer.png");
 
-const T=[["About",[["Version","1.5"],["Platform","Windows"],["Developer","Bajt Technology"],["Code","Written by Claude AI"],["License","GPL-3.0 (open source)"],["Installer size","≈ 57 MB"],["Languages","English, Slovak"],["Interface font","Source Sans Pro/3 (SIL OFL 1.1)"]]],
+const T=[["About",[["Version","1.5"],["Platform","Windows"],["Developer","Bajt Technology"],["Code","Written by Claude AI"],["License","GPL-3.0 (open source)"],["Installer size","≈ 54 MB"],["Languages","English, Slovak"],["Interface font","Source Sans Pro/3 (SIL OFL 1.1)"]]],
 ["Files",[["Save as","PNG, JPG, .crn"],["Open","PNG, JPG, BMP, SVG, WebP, .crn"],["SVG import","Custom resolution; white or transparent background"],["JPG export","Transparency replaced with white"],["Save format","The chosen format is remembered for the next Save As"],[".crn project","ZIP: metadata, one PNG per layer, composite, 256 px preview"],["Autosave","Every minute"],["Recent projects","Last 5"],["Settings","%APPDATA%\\Crayon\\nastavenia.json"]]],
 ["Canvas & limits",[["Zoom","5 % – 3200 %"],["Pixel grid","From 800 % zoom"],["Max canvas","8000 px per side, 40 MP"],["Tool size","1 – 400 px"],["Layer opacity","5 – 100 %"],["Undo history","100 steps or ≈ 100 MB"],["Window","Opens maximized, min. 1180×700"]]],
 ["Background removal",[["RMBG-2.0","≈ 1 GB, most accurate"],["ISNet","≈ 170 MB, fast"],["RMBG-1.4","≈ 175 MB, lightweight"],["Edge softening","0 – 5 px"],["Model license","BRIA AI, CC BY-NC 4.0"],["Download","First use, from GitHub (RMBG-1.4: Hugging Face), SHA-256 verified"],["Storage","~/.u2net"]]],

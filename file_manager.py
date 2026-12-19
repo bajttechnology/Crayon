@@ -2,7 +2,7 @@
 """Práca so súbormi a dokumentmi aplikácie Crayon 1.2.
 
 Obsahuje serializáciu projektov .crn, načítanie starších projektov .pstk,
-načítanie bežných obrázkov a mixin s operáciami nového/otvoreného/uloženého
+načítanie bežných obrázkov (aj SVG) a mixin s operáciami nového/otvoreného/uloženého
 plátna. Trieda FileManagerMixin sa pripája ku CrayonApp v app.py.
 """
 
@@ -21,6 +21,7 @@ from config import APP_NAME, APP_VERSION, CRN_MAGIC, CRN_VERZIA, PSTK_MAGIC, sav
 from graphics import Layer, blank_layer, compose_layers, has_transparency
 from dialogs import AskSaveDialog
 from localization import translate
+from svg_import import SvgDialog, SvgError, render_svg, svg_info
 
 
 _RESERVED = {"CON", "PRN", "AUX", "NUL"} | {"COM%d" % i for i in range(1, 10)} | {"LPT%d" % i for i in range(1, 10)}
@@ -335,12 +336,13 @@ class FileManagerMixin:
             return
         p = filedialog.askopenfilename(
             parent=self, title="Otvoriť", initialdir=self._start_dir(),
-            filetypes=[("Projekty a obrázky", "*.crn *.pstk *.png *.jpg *.jpeg *.bmp"),
+            filetypes=[("Projekty a obrázky", "*.crn *.pstk *.png *.jpg *.jpeg *.bmp *.svg"),
                        ("Projekt Crayon (.crn)", "*.crn"),
                        ("Kresba z Pastelky (.pstk)", "*.pstk"),
                        ("Obrázok PNG", "*.png"),
                        ("Obrázok JPG", "*.jpg *.jpeg"),
                        ("Bitmapa", "*.bmp"),
+                       ("Vektorový obrázok SVG", "*.svg"),
                        ("Všetky súbory", "*.*")])
         if not p:
             return
@@ -348,7 +350,37 @@ class FileManagerMixin:
         save_settings(self.settings)
         self.load_path(p)
 
+    def _load_svg(self, p):
+        """SVG: dialóg s veľkosťou, vykreslenie do rastra (biele pozadie + vrstva SVG, alebo len priehľadná vrstva)."""
+        try:
+            native = svg_info(p)
+        except SvgError as ex:
+            messagebox.showerror(APP_NAME, str(ex), parent=self)
+            return
+        dlg = SvgDialog(self, native, os.path.basename(p))
+        self.wait_window(dlg)
+        if not dlg.result:
+            return
+        w, h, white = dlg.result
+        try:
+            self.configure(cursor="watch")
+            self.update_idletasks()
+            img = render_svg(p, w, h)
+        except SvgError as ex:
+            messagebox.showerror(APP_NAME, str(ex), parent=self)
+            return
+        finally:
+            self.configure(cursor="")
+        if white:
+            layers = [blank_layer("Pozadie", img.size, white=True), Layer("SVG", img)]
+        else:
+            layers = [Layer("SVG", img)]
+        self.reset_document(layers, None, os.path.splitext(os.path.basename(p))[0], active=len(layers) - 1)
+
     def load_path(self, p):
+        if p.lower().endswith(".svg"):
+            self._load_svg(p)
+            return
         try:
             layers, act = load_any_layers(p)
         except Exception as ex:

@@ -93,7 +93,7 @@ footer{margin-top:50px;padding:24px 0 36px;border-top:1px solid var(--bd);text-a
 </nav>
 
 <section class="view" id="home">
-  <div class="stage"><p class="k">Version 1.7 · for Windows</p><h2>Crayon</h2><p class="s">Draw. Edit. Create.</p></div>
+  <div class="stage"><p class="k">Version 1.8 · for Windows</p><h2>Crayon</h2><p class="s">Draw. Edit. Create.</p></div>
   <div class="body">
     <p class="lead rv">Crayon is a simple, modern drawing and image editing app. Sketch an idea, color a picture with your kids or polish a photo – without the complexity.</p>
     <div class="rv"><figure class="shot" data-f="img/hero-main.png"><img src="img/hero-main.png" alt="Crayon main window"></figure></div>
@@ -103,7 +103,7 @@ footer{margin-top:50px;padding:24px 0 36px;border-top:1px solid var(--bd);text-a
 </section>
 
 <section class="view" id="features">
-  <div class="stage"><p class="k">Features · Version 1.7</p><h2>Made to be simple.</h2><p class="s">Powerful tools, without the clutter.</p></div>
+  <div class="stage"><p class="k">Features · Version 1.8</p><h2>Made to be simple.</h2><p class="s">Powerful tools, without the clutter.</p></div>
   <div class="body" id="fb"></div>
 </section>
 
@@ -122,7 +122,7 @@ footer{margin-top:50px;padding:24px 0 36px;border-top:1px solid var(--bd);text-a
 <section class="view" id="download">
   <div class="stage"><p class="k">Download</p><h2>Get Crayon.</h2><p class="s">For Windows.</p></div>
   <div class="body">
-    <div class="card big rv"><div class="kick">Crayon 1.7</div><h3>Start creating today.</h3><p>Installs in moments and starts right away.</p>
+    <div class="card big rv"><div class="kick">Crayon 1.8</div><h3>Start creating today.</h3><p>Installs in moments and starts right away.</p>
       <div class="btns"><a class="btn p" data-dl download>Download for Windows</a><a class="btn" data-repo target="_blank" rel="noopener">View source on GitHub</a></div>
       <p class="meta">Windows only · about 55 MB · Open source</p></div>
     <div class="card rv"><h4>Good to know</h4><ul class="n"><li>Crayon is available for Windows only.</li><li>AI tools need an internet connection the first time you use them.</li><li>Background removal models are for non-commercial use only.</li><li>The full source code is public, so you can check how Crayon works.</li></ul></div>
@@ -137,7 +137,7 @@ footer{margin-top:50px;padding:24px 0 36px;border-top:1px solid var(--bd);text-a
 <script>
 // ===== SET YOUR LINKS HERE =====
 const REPO_URL = "https://github.com/bajttechnology/Crayon";
-const DOWNLOAD_URL = "https://github.com/bajttechnology/Crayon/releases/download/1.7/Crayon_setup.exe";
+const DOWNLOAD_URL = "https://github.com/bajttechnology/Crayon/releases/download/1.8/Crayon_setup.exe";
 // ===============================
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)],cl=(v,a=0,b=1)=>Math.min(b,Math.max(a,v));
 $$('[data-repo]').forEach(a=>a.href=REPO_URL);$$('[data-dl]').forEach(a=>a.href=DOWNLOAD_URL);
@@ -156,7 +156,7 @@ $('#fb').innerHTML=[
 $('#up').innerHTML=row(0,"AI upscaling","Enlarge images with AI.","Choose Real-ESRGAN x4 Plus for a more detailed result or Real-ESRGAN General for a lighter option. The models run on your PC, so you can upscale without uploading your images.","upscaling.png");
 $('#st').innerHTML=row(1,"Style transfer","Give any picture a new look.","Borrow the style of another image and apply it to your own. Choose how strong the effect is and how detailed the result should be – then save it as a new layer or replace the old one.","style-transfer.png");
 
-const T=[["About",[["Version","1.7"],["Platform","Windows"],["Developer","Bajt Technology"],["Code","Written by Claude AI"],["License","GPL-3.0 (open source)"],["Installer size","≈ 55 MB"],["Languages","English, Slovak"],["Interface font","Source Sans Pro/3 (SIL OFL 1.1)"]]],
+const T=[["About",[["Version","1.8"],["Platform","Windows"],["Developer","Bajt Technology"],["Code","Written by Claude AI"],["License","GPL-3.0 (open source)"],["Installer size","≈ 55 MB"],["Languages","English, Slovak"],["Interface font","Source Sans Pro/3 (SIL OFL 1.1)"]]],
 ["Files",[["Save as","PNG, JPG, .crn"],["Open","PNG, JPG, BMP, GIF, WebP, .crn"],["JPG export","Transparency replaced with white"],[".crn project","ZIP: metadata, one PNG per layer, composite, 256 px preview"],["Autosave","Every minute"],["Recent projects","Last 5"],["Settings","%APPDATA%\\Crayon\\nastavenia.json"]]],
 ["Canvas & limits",[["Zoom","5 % – 3200 %"],["Pixel grid","From 800 % zoom"],["Max canvas","8000 px per side, 40 MP"],["Tool size","1 – 400 px"],["Layer opacity","5 – 100 %"],["Undo history","100 steps or ≈ 100 MB"],["Window","Opens maximized, min. 1180×700"]]],
 ["Background removal",[["RMBG-2.0","≈ 1 GB, most accurate"],["ISNet","≈ 170 MB, fast"],["RMBG-1.4","≈ 175 MB, lightweight"],["Edge softening","0 – 5 px"],["Model license","BRIA AI, CC BY-NC 4.0"],["Download","First use, from GitHub (RMBG-1.4: Hugging Face), SHA-256 verified"],["Storage","~/.u2net"]]],
@@ -164,7 +164,7 @@ const T=[["About",[["Version","1.7"],["Platform","Windows"],["Developer","Bajt T
 ["AI processing & stack",[["Device","Auto: GPU via DirectML (NVIDIA, AMD, Intel), falls back to CPU"],["Runtime","onnxruntime"],["Built with","Python, tkinter, customtkinter"],["Graphics","Pillow, NumPy, ONNX"],["Clipboard","Windows API (ctypes)"]]]];
 $('#tg').innerHTML=T.map(([h,r])=>`<div class="card rv"><h4>${h}</h4><dl>${r.map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl></div>`).join('');
 $('#home .body').insertAdjacentHTML('beforeend','');
-$$('.body').forEach(b=>b.insertAdjacentHTML('beforeend','<footer>© Bajt Technology · Crayon 1.7 · Open source</footer>'));
+$$('.body').forEach(b=>b.insertAdjacentHTML('beforeend','<footer>© Bajt Technology · Crayon 1.8 · Open source</footer>'));
 $$('.shot img').forEach(i=>i.onerror=()=>i.parentNode.classList.add('miss'));
 
 // ===== views & scroll-zoom =====

@@ -20,7 +20,7 @@ import urllib.request
 
 from PIL import Image, ImageChops, ImageFilter
 
-from config import APP_VERSION, LANCZOS
+from config import APP_VERSION, BICUBIC, LANCZOS
 from localization import translate
 
 
@@ -77,7 +77,7 @@ def ai_model_ready(spec):
         return False
     if spec["size"]:
         return os.path.getsize(p) == spec["size"]
-    return os.path.getsize(p) > 20_000_000
+    return os.path.getsize(p) > spec.get("min_size", 20_000_000)
 
 
 def _fetch_file(spec, progress=None, cancel=None):
@@ -115,6 +115,9 @@ def _fetch_file(spec, progress=None, cancel=None):
                     if progress:
                         progress(done, total)
             resp.close()
+            if total and done != total:
+                raise AIError("Model sa nepodarilo stiahnuť. Skontroluj internetové pripojenie – "
+                              "pri prvom použití musíš byť online. Sťahovanie môžeš zopakovať, pokračuje tam, kde skončilo.")
     except (AICancelled, AIError):
         raise
     except urllib.error.HTTPError as e:
@@ -519,3 +522,302 @@ class StyleEngine:
         arr = np.clip(arr, 0.0, 1.0).transpose(1, 2, 0)
         img = Image.fromarray((arr * 255.0 + 0.5).astype("uint8"), "RGB")
         return img.resize((W, H), LANCZOS) if img.size != (W, H) else img
+
+
+# ---------------------------------------------------------------------------
+#  AI funkcie: zvýšenie rozlíšenia (Real-ESRGAN, ONNX, spracovanie po dlaždiciach)
+#  ONNX exporty oficiálnych váh Real-ESRGAN (BSD-3-Clause): Hugging Face – jonathanst29/tinier-upscale-models.
+#  Vstup [1, 3, h, w] RGB 0–1, výstup [1, 3, 4h, 4w].
+# ---------------------------------------------------------------------------
+
+_UP_URL = "https://huggingface.co/jonathanst29/tinier-upscale-models/resolve/main/"
+AI_UPSCALE_MODELS = {
+    "x4plus": {
+        "label": "Real-ESRGAN x4 Plus – najlepší (≈ 64 MB)", "short": "Real-ESRGAN x4 Plus",
+        "file": "realesrgan-x4plus.onnx", "url": _UP_URL + "realesrgan-x4plus.onnx",
+        "sha256": None, "size": None, "min_size": 40_000_000, "tile": 256, "pad": 16,
+    },
+    "general": {
+        "label": "Real-ESRGAN General – ľahší (≈ 5 MB)", "short": "Real-ESRGAN General",
+        "file": "realesr-general-x4v3.onnx", "url": _UP_URL + "realesr-general-x4v3.onnx",
+        "sha256": None, "size": None, "min_size": 2_000_000, "tile": 384, "pad": 12,
+    },
+    "anime": {
+        "label": "Real-ESRGAN Anime 6B – digitálne kresby (≈ 18 MB)", "short": "Real-ESRGAN Anime 6B",
+        "file": "realesrgan-x4plus-anime-6b.onnx",
+        "url": "https://huggingface.co/skillsafe-ai/realesrgan-x4plus-anime-6b/resolve/main/model.onnx",
+        "sha256": "9a029dae374b2cd4c3eb2dbbed857e22e6d785687c767aa12828e7356b9fb378",
+        "size": None, "min_size": 15_000_000, "tile": 256, "pad": 16,
+    },
+}
+UPSCALE_FACTORS = [("2×", 2), ("4×", 4)]
+UP_MAX_SIDE = 8000
+UP_MAX_PIXELS = 40_000_000
+
+
+def _bleed_colors(rgba):
+    """RGB bez priehľadných miest: farby z okolia sa rozlejú do úplne priehľadných pixelov (bez tmavého lemu)."""
+    import numpy as np
+    mask = rgba.getchannel("A").point([0] + [255] * 255)
+    rgb = rgba.convert("RGB")
+    pm = Image.new("RGB", rgb.size, (0, 0, 0))
+    pm.paste(rgb, mask=mask)
+    blur = np.asarray(pm.filter(ImageFilter.GaussianBlur(8)), dtype=np.float32)
+    den = np.asarray(mask.filter(ImageFilter.GaussianBlur(8)), dtype=np.float32)[..., None] / 255.0
+    base = np.asarray(rgb, dtype=np.float32)
+    fill = np.clip(blur / np.maximum(den, 1e-3), 0, 255)
+    out = np.where(np.asarray(mask)[..., None] > 0, base, fill)
+    return Image.fromarray(out.astype("uint8"), "RGB")
+
+
+class UpscaleEngine:
+    """Spustí Real-ESRGAN po dlaždiciach (šetrí pamäť). Relácia sa po výpočte uvoľní."""
+
+    def __init__(self):
+        self.on_gpu = False
+        self.note = ""
+        self.last_seconds = None
+
+    def summary(self):
+        txt = "GPU (DirectML)" if self.on_gpu else "CPU"
+        if self.last_seconds is not None:
+            txt += ", %.1f s" % self.last_seconds
+        return txt + ((" – " + translate(self.note)) if self.note else "")
+
+    @staticmethod
+    def _input_info(path):
+        """Názvy dynamických rozmerov vstupu (pre pevný tvar na GPU) a prípadný pevný rozmer."""
+        import onnxruntime as ort
+        so = ort.SessionOptions()
+        so.log_severity_level = 3
+        so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_DISABLE_ALL
+        sess = ort.InferenceSession(path, sess_options=so, providers=["CPUExecutionProvider"])
+        shp = list(sess.get_inputs()[0].shape)
+        sess = None
+        gc.collect()
+        names = [d for d in shp[2:4] if isinstance(d, str)]
+        fixed = int(shp[2]) if isinstance(shp[2], int) and shp[2] > 0 else 0
+        return names, fixed
+
+    @staticmethod
+    def _run_tiles(sess, tile, pad, k, arr, progress, cancel):
+        import numpy as np
+        H, W = arr.shape[:2]
+        core = tile - 2 * pad
+        nx, ny = -(-W // core), -(-H // core)
+        PW, PH = nx * core + 2 * pad, ny * core + 2 * pad
+        mode = "reflect" if min(H, W) > 1 else "edge"
+        padded = np.pad(arr, ((pad, PH - H - pad), (pad, PW - W - pad), (0, 0)), mode=mode)
+        name = sess.get_inputs()[0].name
+        out = np.zeros((ny * core * k, nx * core * k, 3), dtype=np.uint8)
+        total, done = nx * ny, 0
+        for j in range(ny):
+            for i in range(nx):
+                if cancel is not None and cancel.is_set():
+                    raise AICancelled()
+                win = padded[j * core:j * core + tile, i * core:i * core + tile]
+                inp = np.ascontiguousarray(win.transpose(2, 0, 1)[None])
+                res = np.asarray(sess.run(None, {name: inp})[0], dtype=np.float32)[0]
+                if not np.isfinite(res).all():
+                    raise AIError("Model vrátil neplatný výsledok. Skús iný model alebo zariadenie (CPU).")
+                res = (np.clip(res, 0.0, 1.0).transpose(1, 2, 0) * 255.0 + 0.5).astype(np.uint8)
+                if res.shape[0] != tile * k:             # napr. 2×: celé okno sa zmenší, až potom sa orezá okraj
+                    res = np.asarray(Image.fromarray(res, "RGB").resize((tile * k, tile * k), LANCZOS))
+                out[j * core * k:(j + 1) * core * k, i * core * k:(i + 1) * core * k] = \
+                    res[pad * k:(pad + core) * k, pad * k:(pad + core) * k]
+                done += 1
+                if progress:
+                    progress(done, total)
+        return out[:H * k, :W * k]
+
+    def upscale(self, model_key, img, factor, device="auto", progress=None, cancel=None):
+        """Vráti RGBA obrázok zväčšený factor-krát (2 alebo 4); priehľadnosť sa zachová."""
+        import numpy as np
+        try:
+            import onnxruntime as ort
+        except Exception:
+            raise AIError("Chýba knižnica onnxruntime. Nainštaluj ju príkazom:  "
+                          "python -m pip install onnxruntime-directml")
+        spec = AI_UPSCALE_MODELS[model_key]
+        rgba = img.convert("RGBA")
+        alpha = rgba.getchannel("A")
+        has_alpha = alpha.getextrema()[0] < 255
+        rgb = _bleed_colors(rgba) if has_alpha else rgba.convert("RGB")
+        arr = np.asarray(rgb, dtype=np.float32) / 255.0
+        rgb = None
+        names, fixed = self._input_info(ai_model_path(spec))
+        tile = fixed or int(spec["tile"])
+        pad = min(int(spec["pad"]), (tile - 1) // 2 - 1)
+        over = {n: tile for n in names}
+        dml_ok = "DmlExecutionProvider" in ort.get_available_providers()
+        if device == "dml" and not dml_ok:
+            raise AIError("DirectML nie je dostupné. Prepni zariadenie na „Automaticky“ alebo „Procesor (CPU)“.")
+        order = (True, False) if (device in ("auto", "dml") and dml_ok) else (False,)
+        self.note = ""
+        t0 = time.time()
+        out = None
+        for use_dml in order:
+            sess = None
+            try:
+                sess = StyleEngine._session(spec, over, use_dml)
+                out = self._run_tiles(sess, tile, pad, int(factor), arr, progress, cancel)
+                self.on_gpu = use_dml
+                break
+            except (AICancelled, AIError):
+                raise
+            except MemoryError:
+                raise AIError("Na spracovanie nestačí pamäť. Skús menšie zväčšenie alebo ľahší model.")
+            except Exception as ex:
+                msg = str(ex)
+                if not use_dml:
+                    if "allocate" in msg.lower() or "out of memory" in msg.lower():
+                        raise AIError("Na spracovanie nestačí pamäť. Skús menšie zväčšenie alebo ľahší model.")
+                    raise AIError("Spracovanie zlyhalo: %s" % msg)
+                self.note = "Grafická karta (DirectML) zlyhala – výpočet prebehol na procesore (CPU)."
+            finally:
+                sess = None
+                gc.collect()
+        if out is None:
+            raise AIError("Spracovanie zlyhalo.")
+        self.last_seconds = time.time() - t0
+        res = Image.fromarray(out, "RGB").convert("RGBA")
+        if has_alpha:
+            res.putalpha(alpha.resize(res.size, BICUBIC))
+        return res
+
+
+# ---------------------------------------------------------------------------
+#  AI funkcie: inteligentná guma (dopĺňanie vymazanej oblasti – LaMa / MI-GAN)
+# ---------------------------------------------------------------------------
+
+AI_ERASE_MODELS = {
+    "lama": {
+        "label": "LaMa – najkvalitnejší (≈ 200 MB)", "short": "LaMa", "file": "lama-fp32.onnx",
+        "url": "https://huggingface.co/Carve/LaMa-ONNX/resolve/main/lama_fp32.onnx",
+        "sha256": "1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6",
+        "size": None, "min_size": 150_000_000,
+    },
+    "migan": {
+        "label": "MI-GAN – ľahší (≈ 28 MB)", "short": "MI-GAN", "file": "migan-pipeline-v2.onnx",
+        "url": "https://huggingface.co/andraniksargsyan/migan/resolve/main/migan_pipeline_v2.onnx",
+        "sha256": "6f1f3530a1a2324b19752018ce756088b07973cda8d7d890034ace5c8a48c40b",
+        "size": 28079181,
+    },
+}
+
+
+class EraseEngine(UpscaleEngine):
+    """Doplní vymazanú oblasť podľa okolia. Relácia sa po výpočte uvoľní."""
+
+    def erase(self, model_key, img, mask, device="auto"):
+        """img = vrstva RGBA, mask = L (255 = vymazať). Vráti (box, výrez RGBA, mäkká maska)."""
+        import numpy as np
+        try:
+            import onnxruntime as ort
+        except Exception:
+            raise AIError("Chýba knižnica onnxruntime. Nainštaluj ju príkazom:  "
+                          "python -m pip install onnxruntime-directml")
+        spec = AI_ERASE_MODELS[model_key]
+        W, H = img.size
+        l, t, r, b = mask.getbbox()
+        # výrez okolo masky s dostatkom okolia
+        cw, ch = min(W, max(512, 2 * (r - l))), min(H, max(512, 2 * (b - t)))
+        x0 = max(0, min(W - cw, (l + r - cw) // 2))
+        y0 = max(0, min(H - ch, (t + b - ch) // 2))
+        box = (x0, y0, x0 + cw, y0 + ch)
+        src = img.crop(box)
+        rgb = Image.alpha_composite(Image.new("RGBA", src.size, (255, 255, 255, 255)), src).convert("RGB")
+        core = mask.crop(box)
+        grow = min(10, max(2, max(r - l, b - t) // 60))       # zachytí aj okraj mazaného objektu
+        hole = core.filter(ImageFilter.MaxFilter(2 * grow + 1))
+        if model_key == "lama":
+            small = rgb.resize((512, 512), LANCZOS)
+            sm = hole.resize((512, 512), BICUBIC)
+            image = (np.asarray(small, dtype=np.float32) / 255.0).transpose(2, 0, 1)[None]
+            hm = (np.asarray(sm) > 20).astype(np.float32)[None, None]
+        else:
+            image = np.asarray(rgb, dtype=np.uint8).transpose(2, 0, 1)[None]
+            hm = np.where(np.asarray(hole) > 127, 0, 255).astype(np.uint8)[None, None]   # 0 = diera
+        image, hm = np.ascontiguousarray(image), np.ascontiguousarray(hm)
+        dml_ok = "DmlExecutionProvider" in ort.get_available_providers()
+        if device == "dml" and not dml_ok:
+            raise AIError("DirectML nie je dostupné. Prepni zariadenie na „Automaticky“ alebo „Procesor (CPU)“.")
+        order = (True, False) if (device in ("auto", "dml") and dml_ok) else (False,)
+        self.note = ""
+        t0 = time.time()
+        out = None
+        for use_dml in order:
+            sess = None
+            try:
+                sess = StyleEngine._session(spec, {}, use_dml)
+                names = [i.name for i in sess.get_inputs()]
+                out = np.asarray(sess.run(None, {names[0]: image, names[1]: hm})[0])[0]
+                if not np.isfinite(out).all():
+                    raise AIError("Model vrátil neplatný výsledok. Skús iný model alebo zariadenie (CPU).")
+                self.on_gpu = use_dml
+                break
+            except MemoryError:
+                raise AIError("Na spracovanie nestačí pamäť. Skús menší výber alebo ľahší model.")
+            except Exception as ex:
+                out = None
+                if not use_dml:
+                    raise AIError("Spracovanie zlyhalo: %s" % ex)
+                self.note = "Grafická karta (DirectML) zlyhala – výpočet prebehol na procesore (CPU)."
+            finally:
+                sess = None
+                gc.collect()
+        self.last_seconds = time.time() - t0
+        arr = np.clip(out, 0, 255).astype(np.uint8).transpose(1, 2, 0)
+        filled = Image.fromarray(np.ascontiguousarray(arr), "RGB")
+        if filled.size != src.size:
+            filled = filled.resize(src.size, LANCZOS)
+        soft = ImageChops.lighter(hole.filter(ImageFilter.GaussianBlur(grow / 2.0)), core)
+        return box, filled.convert("RGBA"), soft
+
+
+_UP_TR = {
+    "Zariadenie pre AI funkcie": "Device for AI Tools",
+    "Zvýšiť rozlíšenie": "Image Upscaler",
+    "Zvýšiť rozlíšenie…": "Image Upscaler…",
+    "Lokálna AI zväčší a zostrí aktívnu vrstvu. Plátno a ostatné vrstvy sa zväčšia na rovnakú veľkosť. "
+    "Obrázok sa nikam neodosiela.": (
+        "Local AI enlarges and sharpens the active layer. The canvas and other layers are scaled to the same "
+        "size. Your image is never uploaded."
+    ),
+    "Zväčšenie": "Scale",
+    "Real-ESRGAN x4 Plus – najlepší (≈ 64 MB)": "Real-ESRGAN x4 Plus – Best (≈ 64 MB)",
+    "Real-ESRGAN General – ľahší (≈ 5 MB)": "Real-ESRGAN General – Lightweight (≈ 5 MB)",
+    "Pri prvom použití sa model stiahne z internetu (Real-ESRGAN x4 Plus približne 64 MB, General približne "
+    "5 MB, Anime 6B približne 18 MB), preto musíš byť online. Potom už funguje aj bez internetu.": (
+        "The model downloads on first use (Real-ESRGAN x4 Plus is about 64 MB, General about 5 MB, Anime 6B "
+        "about 18 MB), so an internet connection is required. After that, it works offline."
+    ),
+    "Real-ESRGAN Anime 6B – digitálne kresby (≈ 18 MB)": "Real-ESRGAN Anime 6B – Digital Art (≈ 18 MB)",
+    "Aktívna vrstva je prázdna – nie je čo zväčšiť.": "The active layer is empty – there is nothing to upscale.",
+    "Beží zvyšovanie rozlíšenia – počkaj, kým skončí.": "Upscaling is running – wait for it to finish.",
+    "Výsledok by bol príliš veľký (najviac %d px na stranu a %d Mpx). Zvoľ menšie zväčšenie.": (
+        "The result would be too large (maximum %d px per side and %d MP). Choose a smaller scale."
+    ),
+    "Zväčšujem obrázok (%s)…": "Upscaling image (%s)…",
+    "Zväčšujem… dlaždica %d / %d": "Upscaling… tile %d / %d",
+    "Hotovo (%s). Plátno má teraz %d × %d px.": "Done (%s). The canvas is now %d × %d px.",
+    "Rozlíšenie zvýšené": "Resolution Increased",
+    "Na spracovanie nestačí pamäť. Skús menšie zväčšenie alebo ľahší model.": (
+        "Not enough memory to process the image. Try a smaller scale or the lighter model."
+    ),
+    "Zväčšovač: Real-ESRGAN (Wang a kol. 2021, licencia BSD-3-Clause; ONNX export jonathanst29 a SkillSafe).": (
+        "Upscaler: Real-ESRGAN (Wang et al., 2021, BSD-3-Clause license; ONNX exports by jonathanst29 and SkillSafe)."
+    ),
+}
+
+
+def _register_up_translations():
+    try:
+        import localization as loc
+        loc._SK_EN.update(_UP_TR)
+        loc._EN_SK.update({v: k for k, v in _UP_TR.items()})
+    except Exception:
+        pass
+
+
+_register_up_translations()

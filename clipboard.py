@@ -12,7 +12,8 @@ import sys
 
 from PIL import Image, ImageChops
 
-from config import LANCZOS
+from config import IMAGE_EXTS, LANCZOS, RAW_EXTS
+from graphics import load_raw, make_mask
 
 
 def flat_white(img):
@@ -105,7 +106,9 @@ def clipboard_get_image():
             return image.convert("RGBA")
         if isinstance(image, (list, tuple)):
             for filename in image:
-                if str(filename).lower().endswith((".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp")):
+                if str(filename).lower().endswith(RAW_EXTS):
+                    return load_raw(filename)
+                if str(filename).lower().endswith(IMAGE_EXTS):
                     with Image.open(filename) as opened:
                         opened.load()
                         return opened.convert("RGBA")
@@ -124,6 +127,25 @@ class ClipboardMixin:
             self._text_do("cut" if cut else "copy")
             return
         pending = self.pend
+        if pending and pending["type"] == "shape" and not cut:
+            pts = self.pend_points(pending)
+            filled = self.filled.get() and pending["kind"] != "line"
+            if filled and pending["kind"] == "curve":
+                pts = pts + [pts[0]]
+            res = make_mask(self.doc_size, "line", pts, self.eff_width(pending["kind"]), filled)
+            if res is None:
+                return
+            mask, _origin = res
+            bbox = mask.getbbox()
+            if not bbox:
+                return
+            image = Image.new("RGBA", mask.size, (*tuple(self.color), 0))
+            image.putalpha(mask)
+            image = image.crop(bbox)
+            self.clip = image
+            clipboard_set_image(image)
+            self.toast("Tvar skopírovaný  (%d × %d px)" % (image.width, image.height))
+            return
         if pending and pending["type"] != "sel":
             self.commit_pending()
             pending = None
@@ -209,6 +231,7 @@ class ClipboardMixin:
             "poly": [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
             "paste": True,
         }
+        self.update_options_bar()
         self.redraw()
         self.update_status_hint(
             "Vložený obrázok môžeš presúvať a meniť mu veľkosť. "

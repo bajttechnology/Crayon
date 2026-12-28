@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Import SVG pre Crayon 1.5.
+"""Import SVG pre Crayon 1.8.
 
 SVG sa vykreslí cez knižnicu resvg-py (Rust resvg) do rastra v zvolenej veľkosti.
 Čím väčšia veľkosť, tým ostrejší obraz pri priblížení. Obsahuje dialóg na výber veľkosti.
@@ -8,18 +8,21 @@ SVG sa vykreslí cez knižnicu resvg-py (Rust resvg) do rastra v zvolenej veľko
 import io
 import re
 import tkinter as tk
+from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 import xml.etree.ElementTree as ET
 
 import customtkinter as ctk
 from PIL import Image
 
 from config import ACCENT, ACCENT_HOVER, LANCZOS, PANEL, TEXT, F
+from svg_worker import svg_to_png
 from dialogs import (
     _center_on, _make_modal, dlg_button, dlg_entry, dlg_footer, dlg_label, dlg_sep,
 )
 
-MAX_SIDE = 8000
-MAX_PIXELS = 40_000_000
+MAX_SIDE = 100_000
+MAX_PIXELS = 1_000_000_000
 
 # preklady nových textov (doplnia sa do katalógu z localization.py)
 _TR = {
@@ -36,8 +39,8 @@ _TR = {
     "SVG sa nepodarilo načítať: %s": "Could not read the SVG: %s",
     "SVG sa nepodarilo vykresliť: %s": "Could not render the SVG: %s",
     "SVG obsahuje neplatné rozmery.": "The SVG has invalid dimensions.",
-    "Čím väčšia veľkosť, tým ostrejší obraz pri priblížení. Po otvorení je SVG bežný rastrový obrázok.": (
-        "The larger the size, the sharper the image when zoomed in. Once opened, the SVG is a regular raster image."
+    "Čím väčšia počiatočná veľkosť, tým väčší rastrový podklad. Pri priblížení sa SVG vykresľuje znova ostro.": (
+        "The larger the initial size, the larger the raster backing store. The SVG is rerendered sharply while zooming."
     ),
 }
 
@@ -158,7 +161,7 @@ def default_size(native):
 
 def render_svg(path, w, h):
     """Vykreslí SVG do RGBA obrázka s priehľadným pozadím v rozmere w × h."""
-    resvg = _resvg()
+    _resvg()                                  # chýbajúca knižnica sa ohlási hneď
     try:
         with open(path, "rb") as f:
             raw = f.read()
@@ -167,12 +170,12 @@ def render_svg(path, w, h):
         else:
             svg_text = raw.decode("utf-8-sig", errors="replace")
 
+        # resvg počas vykresľovania blokuje celý Python, preto beží v inom procese
         try:
-            data = resvg.svg_to_bytes(svg_string=svg_text, width=int(w), height=int(h))
-        except TypeError:
-            data = resvg.svg_to_bytes(svg_text, width=int(w), height=int(h))
-
-        png = bytes(data)
+            with ProcessPoolExecutor(max_workers=1) as pool:
+                png = pool.submit(svg_to_png, svg_text, int(w), int(h)).result()
+        except (BrokenProcessPool, OSError):
+            png = svg_to_png(svg_text, int(w), int(h))        # proces sa nespustil: bez animácie
         img = Image.open(io.BytesIO(png)).convert("RGBA")
     except SvgError:
         raise
@@ -186,14 +189,116 @@ def render_svg(path, w, h):
     return img
 
 
+from collections import OrderedDict
+_SVG_VIEW_CACHE = OrderedDict()
+_SVG_VIEW_CACHE_LIMIT = 12
+
+
+def read_svg_source(path):
+    """Vráti textový obsah SVG pre opakované vektorové vykreslenie."""
+    try:
+        with open(path, "rb") as f:
+            raw = f.read()
+    except Exception as ex:
+        raise SvgError("SVG sa nepodarilo načítať: %s" % ex)
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16", errors="replace")
+    return raw.decode("utf-8-sig", errors="replace")
+
+
+def _view_svg_source(svg_source, doc_size, box, native):
+    """Vytvorí dočasné SVG obmedzené na viditeľnú časť plátna."""
+    try:
+        root = ET.fromstring(svg_source)
+    except Exception:
+        return svg_source
+
+    viewbox = root.attrib.get("viewBox") or root.attrib.get("viewbox")
+    vb = None
+    if viewbox:
+        parts = [p for p in re.split(r"[\s,]+", viewbox.strip()) if p]
+        if len(parts) == 4:
+            try:
+                vb = tuple(float(p) for p in parts)
+            except ValueError:
+                vb = None
+
+    dw, dh = doc_size
+    x0, y0, x1, y1 = box
+    x0 = max(0.0, x0)
+    y0 = max(0.0, y0)
+    x1 = min(float(dw), x1)
+    y1 = min(float(dh), y1)
+    if x1 <= x0:
+        x1 = min(float(dw), x0 + 1.0)
+    if y1 <= y0:
+        y1 = min(float(dh), y0 + 1.0)
+
+    if vb is not None:
+        vx, vy, vw, vh = vb
+    else:
+        nw = float(native[0]) if native else float(dw)
+        nh = float(native[1]) if native else float(dh)
+        vx, vy, vw, vh = 0.0, 0.0, nw, nh
+
+    cx = vx + (x0 / float(dw)) * vw
+    cy = vy + (y0 / float(dh)) * vh
+    cw = max(1e-9, ((x1 - x0) / float(dw)) * vw)
+    ch = max(1e-9, ((y1 - y0) / float(dh)) * vh)
+
+    root.set("viewBox", "%g %g %g %g" % (cx, cy, cw, ch))
+    root.set("preserveAspectRatio", "none")
+    root.set("width", "100%")
+    root.set("height", "100%")
+    return ET.tostring(root, encoding="unicode")
+
+
+def render_svg_view(svg_source, doc_size, box, out_size, native=None, resources_dir=None):
+    """Znovu vykreslí iba viditeľnú časť SVG do rozlíšenia obrazovky."""
+    if not svg_source:
+        raise SvgError("SVG zdroj nie je k dispozícii.")
+
+    ow, oh = int(out_size[0]), int(out_size[1])
+    box_key = tuple(round(float(v), 3) for v in box)
+    key = (svg_source, tuple(doc_size), box_key, (ow, oh), tuple(native or ()))
+    if key in _SVG_VIEW_CACHE:
+        _SVG_VIEW_CACHE.move_to_end(key)
+        return _SVG_VIEW_CACHE[key].copy()
+
+    resvg = _resvg()
+    try:
+        svg_view = _view_svg_source(svg_source, doc_size, box, native)
+        kwargs = {"svg_string": svg_view, "width": ow, "height": oh}
+        if resources_dir:
+            kwargs["resources_dir"] = resources_dir
+        try:
+            data = resvg.svg_to_bytes(**kwargs)
+        except TypeError:
+            data = resvg.svg_to_bytes(svg_view, width=ow, height=oh)
+        img = Image.open(io.BytesIO(bytes(data))).convert("RGBA")
+    except SvgError:
+        raise
+    except MemoryError:
+        raise SvgError("Na vykreslenie nestačí pamäť. Oddiaľ alebo zavri iné aplikácie.")
+    except Exception as ex:
+        raise SvgError("SVG sa nepodarilo vykresliť: %s" % ex)
+
+    if img.size != (ow, oh):
+        img = img.resize((ow, oh), LANCZOS)
+
+    if len(_SVG_VIEW_CACHE) >= _SVG_VIEW_CACHE_LIMIT:
+        _SVG_VIEW_CACHE.pop(next(iter(_SVG_VIEW_CACHE)))
+    _SVG_VIEW_CACHE[key] = img.copy()
+    return img
+
+
 class SvgDialog(ctk.CTkToplevel):
-    """Výber veľkosti pre otváraný SVG. result = (šírka, výška, biele_pozadie)."""
+    """Možnosti pri otváraní SVG. result = (šírka, výška, biele_pozadie)."""
 
     def __init__(self, parent, native, filename):
         super().__init__(parent)
         self.result = None
         self.nw, self.nh = native
-        self.ratio = self.nw / self.nh
         self.title("Otvoriť SVG")
         self.resizable(False, False)
         self.configure(fg_color=PANEL)
@@ -204,36 +309,8 @@ class SvgDialog(ctk.CTkToplevel):
         body = ctk.CTkFrame(self, fg_color="transparent")
         body.pack(side="top", fill="both", expand=True, padx=22, pady=(16, 6))
         dlg_label(body, filename, bold=True, wraplength=390, justify="left").pack(anchor="w")
-        cur = ctk.CTkFrame(body, fg_color="transparent")
-        cur.pack(fill="x", pady=(8, 0))
-        dlg_label(cur, "Pôvodná veľkosť", soft=True).pack(side="left")
-        dlg_label(cur, "%d × %d px" % (int(round(self.nw)), int(round(self.nh))), bold=True).pack(side="right")
-        dlg_sep(body, fill="x", pady=(10, 10))
-
-        w0, h0 = default_size(native)
-        self.w_var = tk.StringVar(value=str(w0))
-        self.h_var = tk.StringVar(value=str(h0))
         self.keep = tk.BooleanVar(value=True)
         self.white = tk.BooleanVar(value=True)
-
-        grid = ctk.CTkFrame(body, fg_color="transparent")
-        grid.pack(fill="x")
-        dlg_label(grid, "Šírka", width=60).grid(row=0, column=0, pady=3)
-        self.w_entry = dlg_entry(grid, self.w_var, width=96, justify="right")
-        self.w_entry.grid(row=0, column=1, padx=(6, 6), pady=3)
-        dlg_label(grid, "px", soft=True, width=20).grid(row=0, column=2)
-        dlg_label(grid, "Výška", width=60).grid(row=1, column=0, pady=3)
-        self.h_entry = dlg_entry(grid, self.h_var, width=96, justify="right")
-        self.h_entry.grid(row=1, column=1, padx=(6, 6), pady=3)
-        dlg_label(grid, "px", soft=True, width=20).grid(row=1, column=2)
-        self.w_entry.bind("<KeyRelease>", lambda e: self._on_px("w"))
-        self.h_entry.bind("<KeyRelease>", lambda e: self._on_px("h"))
-
-        pre = ctk.CTkFrame(body, fg_color="transparent")
-        pre.pack(fill="x", pady=(8, 0))
-        dlg_label(pre, "Dlhšia strana", soft=True).pack(side="left", padx=(0, 10))
-        for v in (1024, 2048, 4096):
-            dlg_button(pre, str(v), lambda v=v: self._set_long(v), width=64).pack(side="left", padx=(0, 6))
 
         def check(text, var):
             return ctk.CTkCheckBox(
@@ -244,88 +321,14 @@ class SvgDialog(ctk.CTkToplevel):
 
         check("Zachovať pomer strán", self.keep).pack(anchor="w", pady=(12, 0))
         check("Biele pozadie (vektor bude v samostatnej vrstve)", self.white).pack(anchor="w", pady=(8, 0))
-
-        self.info = ctk.CTkLabel(body, text="", font=F(13, True), text_color=TEXT, anchor="w")
-        self.info.pack(fill="x", pady=(12, 0))
-        dlg_label(
-            body,
-            "Čím väčšia veľkosť, tým ostrejší obraz pri priblížení. Po otvorení je SVG bežný "
-            "rastrový obrázok.",
-            soft=True, size=11, wraplength=390, justify="left",
-        ).pack(anchor="w", pady=(4, 0))
-
-        self._update()
         self.bind("<Return>", lambda e: self._ok())
-        _center_on(self, parent, 440, 470)
+        _center_on(self, parent, 440, 210)
         _make_modal(self, parent)
-        self.after(250, self._focus_first)
-
-    def _focus_first(self):
-        try:
-            self.w_entry.focus_set()
-            self.w_entry.select_range(0, "end")
-        except tk.TclError:
-            pass
-
-    @staticmethod
-    def _num(text):
-        try:
-            return float(text.replace(",", ".").strip())
-        except ValueError:
-            return None
-
-    def _target(self):
-        w, h = self._num(self.w_var.get()), self._num(self.h_var.get())
-        if w is None or h is None:
-            return None
-        return int(round(w)), int(round(h))
-
-    @staticmethod
-    def _valid(t):
-        if not t:
-            return False
-        w, h = t
-        return 1 <= w <= MAX_SIDE and 1 <= h <= MAX_SIDE and w * h <= MAX_PIXELS
-
-    def _update(self):
-        t = self._target()
-        if self._valid(t):
-            self.info.configure(
-                text="Výsledok:  %d × %d px  (%.1f Mpx)" % (t[0], t[1], t[0] * t[1] / 1e6),
-                text_color=TEXT,
-            )
-            self.ok_btn.configure(state="normal")
-        else:
-            self.info.configure(
-                text="Zadaj rozumné číslo (najviac %d px na stranu)" % MAX_SIDE,
-                text_color="#ef4444",
-            )
-            self.ok_btn.configure(state="disabled")
-
-    def _on_px(self, which):
-        if self.keep.get():
-            if which == "w":
-                w = self._num(self.w_var.get())
-                if w is not None and w > 0:
-                    self.h_var.set(str(max(1, int(round(w / self.ratio)))))
-            else:
-                h = self._num(self.h_var.get())
-                if h is not None and h > 0:
-                    self.w_var.set(str(max(1, int(round(h * self.ratio)))))
-        self._update()
-
-    def _set_long(self, v):
-        if self.ratio >= 1:
-            self.w_var.set(str(v))
-            self.h_var.set(str(max(1, int(round(v / self.ratio)))))
-        else:
-            self.h_var.set(str(v))
-            self.w_var.set(str(max(1, int(round(v * self.ratio)))))
-        self._update()
 
     def _ok(self):
-        t = self._target()
-        if not self._valid(t):
-            return
-        self.result = (t[0], t[1], bool(self.white.get()))
+        w, h = default_size((self.nw, self.nh)) if self.keep.get() else (
+            max(1, int(round(self.nw))),
+            max(1, int(round(self.nh))),
+        )
+        self.result = (w, h, bool(self.white.get()))
         self.destroy()

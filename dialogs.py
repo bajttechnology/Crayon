@@ -702,6 +702,60 @@ class AskSaveDialog(ctk.CTkToplevel):
         self.destroy()
 
 
+class MessageDialog(ctk.CTkToplevel):
+    """Upozornenie alebo otázka v rovnakom vzhľade ako AskSaveDialog.
+
+    buttons = [(text, hodnota, hlavné?)] zľava doprava. Po zavretí okna bez voľby je result None."""
+    WIDTH = 440
+
+    def __init__(self, parent, heading, detail, buttons, cancelable=True):
+        super().__init__(parent)
+        self.result = None
+        self.title(APP_NAME)
+        self.resizable(False, False)
+        self.configure(fg_color=PANEL)
+        dlg_footer(self, [(text, lambda v=value: self._set(v), primary) for text, value, primary in buttons])
+        body = ctk.CTkFrame(self, fg_color="transparent")
+        body.pack(side="top", fill="both", expand=True, padx=24, pady=(22, 10))
+        ctk.CTkLabel(body, text=heading, text_color=TEXT, font=F(15, True),
+                     wraplength=380, justify="left", anchor="w").pack(anchor="w")
+        if detail:
+            ctk.CTkLabel(body, text=detail, text_color=TEXT_SOFT, font=F(13),
+                         wraplength=380, justify="left", anchor="w").pack(anchor="w", pady=(6, 0))
+        primary = [value for _text, value, is_primary in buttons if is_primary]
+        if primary:
+            self.bind("<Return>", lambda e: self._set(primary[0]))
+        # výška okna sa prispôsobí dĺžke textu
+        self.update_idletasks()
+        try:
+            scale = float(ctk.ScalingTracker.get_window_scaling(self))
+        except Exception:
+            scale = 1.0
+        height = int(math.ceil(self.winfo_reqheight() / max(0.5, scale)))
+        _center_on(self, parent, self.WIDTH, max(150, height))
+        _make_modal(self, parent)
+        if not cancelable:
+            self.protocol("WM_DELETE_WINDOW", lambda: None)
+            self.unbind("<Escape>")
+
+    def _set(self, value):
+        self.result = value
+        self.destroy()
+
+
+def ask_confirm(parent, heading, detail="", yes="OK", no="Zrušiť", cancelable=True):
+    """Otázka s dvomi tlačidlami. True = potvrdené."""
+    dlg = MessageDialog(parent, heading, detail, [(yes, True, True), (no, False, False)], cancelable)
+    parent.wait_window(dlg)
+    return dlg.result is True
+
+
+def show_message(parent, heading, detail=""):
+    """Oznámenie s jediným tlačidlom OK."""
+    dlg = MessageDialog(parent, heading, detail, [("OK", True, True)])
+    parent.wait_window(dlg)
+
+
 def _round_corners(win):
     """Windows 11: zaoblené rohy okna bez rámu (na starších Windowsoch sa ticho ignoruje)."""
     if sys.platform != "win32":

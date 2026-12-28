@@ -274,6 +274,20 @@ class SelectionMixin:
                 T = min(qy + pad, B - m)
             if "s" in hit:
                 B = max(qy - pad, T + m)
+            shift = bool(int(getattr(e, "state", 0)) & 0x0001)
+            if p["type"] == "sel" and len(hit) == 2 and self.keep_ratio.get() != shift:
+                # rohový úchyt so zachovaním pomeru strán (Shift dočasne prepne); protiľahlý roh stojí
+                ol, ot, orr, ob = d["orig"]["box"]
+                ow, oh = max(1e-6, orr - ol), max(1e-6, ob - ot)
+                k = max((R - L) / ow, (B - T) / oh, m / ow, m / oh)
+                if "w" in hit:
+                    L = R - ow * k
+                else:
+                    R = L + ow * k
+                if "n" in hit:
+                    T = B - oh * k
+                else:
+                    B = T + oh * k
             ox, oy = (L + R) / 2.0, (T + B) / 2.0
             if a:
                 ox, oy = ox * math.cos(a) - oy * math.sin(a), ox * math.sin(a) + oy * math.cos(a)
@@ -533,10 +547,39 @@ class SelectionMixin:
         paint_on_layer(layer.img, (l, t), mask, (255, 255, 255), erase=not white)
         self.pend = {"type": "sel", "layer": layer, "img": floating, "src": region,
                      "box0": (l, t, r, b), "box": [float(l), float(t), float(r), float(b)],
-                     "poly": poly}
+                     "poly": poly, "mask": mask.copy()}
         self.redraw()
         self.update_thumb(layer)
         self.update_status_hint("Výber môžeš presúvať, meniť mu veľkosť a otáčať ho (kruhový úchyt hore, Shift = po 15°). Potvrdenie: klik mimo alebo Enter · Vymazať: Del · Zrušiť: Esc.")
+        self.update_options_bar()
+
+    def invert_selection(self):
+        """Invertuje aktívny výber tak, že vyberie všetko okrem pôvodnej masky."""
+        p = self.pend
+        if not p or p["type"] != "sel":
+            return
+        if p.get("paste"):
+            self.cancel_pending()
+            return
+
+        l, t, r, b = p["box0"]
+        original_mask = p.get("mask")
+        if original_mask is None:
+            original_mask = p["img"].getchannel("A")
+            original_mask = original_mask.resize((r - l, b - t), LANCZOS)
+
+        p["layer"].img.paste(p["src"], (l, t))
+        self.pend = None
+        self.pdrag = None
+        self.clear_pending_items()
+        self._apply_tool_cursor()
+
+        W, H = self.doc_size
+        inverse = Image.new("L", (W, H), 255)
+        inverse.paste(0, (l, t), original_mask)
+        self._begin_selection((0, 0, W, H), inverse,
+                              [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)])
+        self.toast("Výber bol invertovaný")
 
     def commit_pending(self):
         p = self.pend
@@ -546,6 +589,7 @@ class SelectionMixin:
         self.pdrag = None
         self.clear_pending_items()
         self._apply_tool_cursor()
+        self.update_options_bar()
         if p["type"] == "sel":
             self._commit_selection(p)
             return
@@ -608,6 +652,7 @@ class SelectionMixin:
         self.pdrag = None
         self.clear_pending_items()
         self._apply_tool_cursor()
+        self.update_options_bar()
         if p["type"] == "sel":
             p["layer"].img.paste(p["src"], p["box0"][:2])
             self.update_thumb(p["layer"])
@@ -624,6 +669,7 @@ class SelectionMixin:
         self.pdrag = None
         self.clear_pending_items()
         self._apply_tool_cursor()
+        self.update_options_bar()
         self._commit_selection(p, drop=True)
 
     # ---------- manuálne orezanie ----------

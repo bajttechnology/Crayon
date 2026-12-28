@@ -16,13 +16,17 @@ from config import BILINEAR, DOT_R, LANCZOS, SS
 
 class Layer:
     """Jedna vrstva kresby (RGBA, rovnako veľká ako plátno)."""
-    __slots__ = ("name", "img", "visible", "opacity")
+    __slots__ = ("name", "img", "visible", "opacity", "svg_source", "svg_native", "svg_path")
 
-    def __init__(self, name, img, visible=True, opacity=1.0):
+    def __init__(self, name, img, visible=True, opacity=1.0,
+                 svg_source=None, svg_native=None, svg_path=None):
         self.name = name
         self.img = img
         self.visible = visible
         self.opacity = opacity
+        self.svg_source = svg_source
+        self.svg_native = svg_native
+        self.svg_path = svg_path
 
 
 def blank_layer(name, size, white=False):
@@ -43,6 +47,19 @@ def compose_layers(layers, size=None, transparent=False):
             im.putalpha(im.getchannel("A").point([int(v * L.opacity) for v in range(256)]))
         base = Image.alpha_composite(base, im)
     return base if transparent else base.convert("RGB")
+
+
+def load_raw(path):
+    """Vyvolá fotku RAW (vyváženie bielej a otočenie podľa fotoaparátu) a vráti RGBA obrázok."""
+    try:
+        import rawpy
+    except ImportError:
+        raise ValueError("Na otváranie fotiek RAW chýba knižnica rawpy. Nainštaluj ju príkazom:  "
+                         "python -m pip install rawpy")
+    # súbor otvára Python, aby nerobila problém diakritika v ceste
+    with open(path, "rb") as f, rawpy.imread(f) as raw:
+        rgb = raw.postprocess(use_camera_wb=True, output_bps=8)
+    return Image.fromarray(rgb, "RGB").convert("RGBA")
 
 
 def has_transparency(img_rgba):
@@ -326,6 +343,7 @@ __all__ = [
     "blank_layer",
     "compose_layers",
     "has_transparency",
+    "load_raw",
     "checker_image",
     "layer_thumb",
     "paint_on_layer",

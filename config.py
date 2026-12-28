@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Konfigurácia, používateľské nastavenia a správa písiem aplikácie Crayon 1.5.
+"""Konfigurácia, používateľské nastavenia a správa písiem aplikácie Crayon 1.9.
 
 Tento modul neobsahuje používateľské rozhranie ani kresliace algoritmy.
 Vstavané binárne dáta písiem sú oddelené v module font_data.py.
@@ -17,12 +17,22 @@ import customtkinter as ctk
 from PIL import Image
 
 APP_NAME = "Crayon"
-APP_VERSION = "1.5"
+APP_VERSION = "1.9"
 CRN_MAGIC = "crayon-kresba"
 CRN_VERZIA = 3
-PSTK_MAGIC = "pastelka-kresba"      # staré súbory z Pastelky (.pstk) sa stále dajú otvoriť
+
+# AVIF je dostupný iba v novších verziách knižnice Pillow
+Image.init()
+HAS_AVIF = "AVIF" in Image.OPEN and "AVIF" in Image.SAVE
+# bežné obrázky, ktoré sa dajú otvoriť aj vložiť zo schránky
+IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp", ".tif", ".tiff", ".ico", ".tga") \
+    + ((".avif",) if HAS_AVIF else ())
+# fotky RAW z fotoaparátov (iba otváranie, cez knižnicu rawpy / LibRaw)
+RAW_EXTS = (".dng", ".cr2", ".cr3", ".crw", ".nef", ".nrw", ".arw", ".srf", ".sr2", ".raf", ".orf", ".rw2",
+            ".rwl", ".raw", ".pef", ".srw", ".3fr", ".fff", ".iiq", ".erf", ".kdc", ".dcr", ".mrw", ".mef",
+            ".mos", ".x3f")
 MIN_ZOOM = 0.05   # najmenšie priblíženie (5 %)
-MAX_ZOOM = 32.0   # najväčšie priblíženie (3200 %) – vidno jednotlivé pixely
+MAX_ZOOM = 1_000_000.0   # prakticky bez limitu; ostrosť SVG určuje výkon počítača
 
 SS = 3            # supersampling pre hladké (antialiasované) ťahy
 DOT_R = 0.9       # polomer bodky sprejí v pixeloch kresby (pri veľkých sprejoch sa zväčšuje)

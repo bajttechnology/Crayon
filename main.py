@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
-"""Spúšťací bod aplikácie Crayon 1.2.
+"""Spúšťací bod aplikácie Crayon 1.9.
 
 Spustenie:
     python main.py
 
-Voliteľne možno odovzdať cestu k obrázku alebo projektu .crn/.pstk:
+Voliteľne možno odovzdať cestu k obrázku alebo projektu .crn:
     python main.py "cesta\\k\\projektu.crn"
 """
 
+import multiprocessing
 import os
 import sys
 
@@ -34,4 +35,5 @@ def main():
 
 
 if __name__ == "__main__":
+    multiprocessing.freeze_support()     # nutné pre .exe: pomocný proces na SVG
     main()

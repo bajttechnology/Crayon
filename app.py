@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Hlavná trieda aplikácie Crayon 1.5.
+"""Hlavná trieda aplikácie Crayon 1.9.
 
 Používateľské rozhranie a koordinácia nástrojov sú tu; jednotlivé oblasti
 funkcionality sú rozdelené do samostatných mixinov a modulov.
@@ -31,6 +31,7 @@ from graphics import (
 from icons import apply_window_icon, glyph_image, make_icon, make_size_preview, window_icon_path
 from ai_engine import (
     AICancelled, AIEngine, AIError, AI_DEVICES, AI_MODELS, AI_STYLE_MODELS, STYLE_RESOLUTIONS,
+    AI_UPSCALE_MODELS, UPSCALE_FACTORS, UP_MAX_PIXELS, UP_MAX_SIDE, UpscaleEngine,
     StyleEngine, ai_model_ready, ai_probe, apply_cutout, download_model, download_style_model,
     style_model_ready,
 )
@@ -39,6 +40,8 @@ from dialogs import (
 )
 from templates import TEMPLATES, render_template
 from adjust_tab import AdjustMixin
+from busy import BusyMixin
+from eraser import EraseMixin
 from canvas_view import CanvasViewMixin
 from clipboard import ClipboardMixin
 from file_manager import FileManagerMixin
@@ -55,6 +58,8 @@ __all__ = ["CrayonApp"]
 
 class CrayonApp(
     AdjustMixin,
+    BusyMixin,
+    EraseMixin,
     FileManagerMixin,
     LayerMixin,
     SelectionMixin,
@@ -92,6 +97,7 @@ class CrayonApp(
         self.color = (0, 0, 0)
         self.size = 10
         self.filled = tk.BooleanVar(value=False)
+        self.keep_ratio = tk.BooleanVar(value=bool(self.settings.get("pomer_stran", False)))
         self.path = None
         self.name = "Nová kresba"
         self.dirty = False
@@ -125,6 +131,12 @@ class CrayonApp(
         self.st_base = None
         self.st_img = None
         self.st_path = None
+        self.upscale_engine = UpscaleEngine()
+        self.up_running = False
+        self.up_queue = None
+        self.up_cancel = None
+        self.up_target = None
+        self.up_src_size = None
         self.scale = 1.0
         self.ox = self.oy = 0
         self.photo = None
@@ -255,6 +267,15 @@ class CrayonApp(
         self.opt_icon.pack(side="left", padx=(14, 6))
         self.opt_name = ctk.CTkLabel(opt, text="", text_color=TEXT, font=F(13, True), width=150, anchor="w")
         self.opt_name.pack(side="left")
+        self.invert_btn = self._icon_btn(
+            opt, "invert", self.invert_selection,
+            lambda: translate("Invertovať výber (Ctrl+Shift+M)"), size=30, icon=18
+        )
+        self.ratio_switch = ctk.CTkSwitch(opt, text="Zachovať pomer strán", variable=self.keep_ratio,
+                                          text_color=TEXT, progress_color=ACCENT, font=F(12),
+                                          command=self._save_keep_ratio, switch_width=34, switch_height=16)
+        Tooltip(self.ratio_switch, lambda: translate(
+            "Pri ťahaní rohového úchytu výberu sa zachová pomer strán. Shift to dočasne prepne."))
         self.opt_sep = ctk.CTkFrame(opt, width=1, height=24, fg_color=BTN_BORDER)
         self.size_box = ctk.CTkFrame(opt, fg_color="transparent")
         self.size_caption = ctk.CTkLabel(self.size_box, text="Veľkosť", text_color=TEXT_SOFT, font=F(12))
@@ -401,6 +422,8 @@ class CrayonApp(
         self.cur_tab = key
         if key == "ai":
             self.ai_refresh_status()
+        elif key == "adjust":
+            self.hist_refresh()
     def _build_layers_tab(self, tab):
         tab.grid_rowconfigure(0, weight=1)
         tab.grid_columnconfigure(0, weight=1)
@@ -471,7 +494,8 @@ class CrayonApp(
         sc.pack(fill="both", expand=True)
         sc.grid_columnconfigure(0, weight=1)
         self.ai_sections = {}
-        card = self._make_ai_section(sc, 0, "bg", "Odstrániť pozadie", "sparkle", first=True)
+        self._build_device_card(sc)
+        card = self._make_ai_section(sc, 1, "bg", "Odstrániť pozadie", "sparkle")
         ctk.CTkLabel(card, text="Lokálna AI vystrihne predmet z aktívnej vrstvy. Obrázok sa nikam neodosiela.",
                      text_color=TEXT_SOFT, font=F(12), wraplength=236, justify="left", anchor="w").grid(
             row=1, column=0, sticky="w", padx=12, pady=(2, 8))
@@ -483,16 +507,6 @@ class CrayonApp(
         self.ai_model_var = tk.StringVar(value=AI_MODELS["rmbg2"]["label"])
         Dropdown(card, self, [m["label"] for m in AI_MODELS.values()], variable=self.ai_model_var,
                  command=lambda _v: self.ai_refresh_status()).grid(row=3, column=0, sticky="ew", padx=12)
-        lab("Zariadenie", 4)
-        self.ai_dev_var = tk.StringVar(value=AI_DEVICES[0][1])
-        Dropdown(card, self, [d[1] for d in AI_DEVICES], variable=self.ai_dev_var,
-                 command=lambda _v: self.ai_refresh_status()).grid(row=5, column=0, sticky="ew", padx=12)
-        self.ai_dev_label = ctk.CTkLabel(card, text="Zisťujem zariadenie…", text_color=TEXT_SOFT, font=F(12),
-                                         wraplength=236, justify="left", anchor="w")
-        self.ai_dev_label.grid(row=6, column=0, sticky="w", padx=12, pady=(6, 0))
-        self.ai_copy_btn = ctk.CTkButton(card, text="Skopírovať príkaz na inštaláciu GPU (DirectML)", height=26, corner_radius=4,
-                                         font=F(11), fg_color=BTN_HOVER, hover_color=BTN_BORDER, text_color=TEXT,
-                                         command=self.ai_copy_gpu_cmd)
         lab("Zjemnenie okraja", 8)
         frow = ctk.CTkFrame(card, fg_color="transparent")
         frow.grid(row=9, column=0, sticky="ew", padx=12)
@@ -527,9 +541,17 @@ class CrayonApp(
             padx=10, pady=8, anchor="w")
         self.ai_scroll = sc
         self._build_style_card(sc)
+        self._build_upscale_card(sc)
+        self._build_erase_card(sc, 4)
         ctk.CTkLabel(sc, text="Modely RMBG © BRIA AI – licencia CC BY-NC 4.0 (nekomerčné použitie).",
                      text_color=TEXT_SOFT, font=F(11), wraplength=262, justify="left", anchor="w").grid(
-            row=3, column=0, sticky="w", padx=10, pady=(2, 8))
+            row=5, column=0, sticky="w", padx=10, pady=(2, 2))
+        ctk.CTkLabel(sc, text="Zväčšovač: Real-ESRGAN (Wang a kol. 2021, licencia BSD-3-Clause; ONNX export jonathanst29 a SkillSafe).",
+                     text_color=TEXT_SOFT, font=F(11), wraplength=262, justify="left", anchor="w").grid(
+            row=6, column=0, sticky="w", padx=10, pady=(2, 2))
+        ctk.CTkLabel(sc, text="Guma: LaMa (Suvorov a kol., Apache-2.0; ONNX Carve) a MI-GAN (Picsart AI Research, MIT).",
+                     text_color=TEXT_SOFT, font=F(11), wraplength=262, justify="left", anchor="w").grid(
+            row=7, column=0, sticky="w", padx=10, pady=(2, 8))
     def _ai_model_key(self):
         for k, m in AI_MODELS.items():
             if m["label"] == self.ai_model_var.get():
@@ -596,7 +618,7 @@ class CrayonApp(
         self.ai_dev_label.configure(text=hint)
         self.status_dev.configure(text=short)
         if show_copy:
-            self.ai_copy_btn.grid(row=7, column=0, sticky="ew", padx=12, pady=(6, 0))
+            self.ai_copy_btn.grid(row=3, column=0, sticky="ew", padx=12, pady=(0, 10))
         else:
             self.ai_copy_btn.grid_remove()
     def ai_copy_gpu_cmd(self):
@@ -613,9 +635,11 @@ class CrayonApp(
                               hover_color=BTN_BORDER if busy else ACCENT_HOVER,
                               text_color=TEXT if busy else ACCENT_TEXT)
         if busy:
+            self.busy_show(self.ai_msg, self.ai_start)
             self.ai_bar.configure(mode="indeterminate")
             self.ai_bar.start()
         else:
+            self.busy_hide()
             self.ai_bar.stop()
             self.ai_bar.configure(mode="determinate")
             self.ai_bar.set(0)
@@ -630,6 +654,9 @@ class CrayonApp(
         layer = self.layer
         if layer.img.getchannel("A").getbbox() is None:
             self.ai_msg.configure(text="Aktívna vrstva je prázdna – nie je z čoho odstrániť pozadie.")
+            return
+        if self.up_running:
+            self.ai_msg.configure(text="Beží zvyšovanie rozlíšenia – počkaj, kým skončí.")
             return
         if self.st_running:
             self.ai_msg.configure(text="Beží zmena štýlu – počkaj, kým skončí.")
@@ -868,9 +895,11 @@ class CrayonApp(
                               hover_color=BTN_BORDER if busy else ACCENT_HOVER,
                               text_color=TEXT if busy else ACCENT_TEXT)
         if busy:
+            self.busy_show(self.st_msg, self.style_start)
             self.st_bar.configure(mode="indeterminate")
             self.st_bar.start()
         else:
+            self.busy_hide()
             self.st_bar.stop()
             self.st_bar.configure(mode="determinate")
             self.st_bar.set(0)
@@ -882,6 +911,9 @@ class CrayonApp(
             return
         if self.ai_running:
             self.st_msg.configure(text="Beží odstraňovanie pozadia – počkaj, kým skončí.")
+            return
+        if self.up_running:
+            self.st_msg.configure(text="Beží zvyšovanie rozlíšenia – počkaj, kým skončí.")
             return
         if self.stroke:
             return
@@ -990,6 +1022,201 @@ class CrayonApp(
         self.redraw()
         self.st_msg.configure(text="Hotovo (%s)." % summary if summary else "Hotovo.")
         self.toast("Štýl zmenený")
+    def _build_device_card(self, sc):
+        """Spoločný výber zariadenia (GPU / CPU) pre všetky AI funkcie."""
+        card = ctk.CTkFrame(sc, corner_radius=6, fg_color=BTN, border_width=1, border_color=BTN_BORDER)
+        card.grid(row=0, column=0, sticky="ew", padx=8, pady=(10, 4))
+        card.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(card, text="Zariadenie pre AI funkcie", text_color=TEXT, font=F(14, True), anchor="w").grid(
+            row=0, column=0, sticky="w", padx=12, pady=(8, 4))
+        self.ai_dev_var = tk.StringVar(value=AI_DEVICES[0][1])
+        Dropdown(card, self, [d[1] for d in AI_DEVICES], variable=self.ai_dev_var,
+                 command=lambda _v: self.ai_refresh_status()).grid(row=1, column=0, sticky="ew", padx=12)
+        self.ai_dev_label = ctk.CTkLabel(card, text="Zisťujem zariadenie…", text_color=TEXT_SOFT, font=F(12),
+                                         wraplength=236, justify="left", anchor="w")
+        self.ai_dev_label.grid(row=2, column=0, sticky="w", padx=12, pady=(6, 10))
+        self.ai_copy_btn = ctk.CTkButton(card, text="Skopírovať príkaz na inštaláciu GPU (DirectML)", height=26,
+                                         corner_radius=4, font=F(11), fg_color=BTN_HOVER, hover_color=BTN_BORDER,
+                                         text_color=TEXT, command=self.ai_copy_gpu_cmd)
+
+    def _build_upscale_card(self, sc):
+        card = self._make_ai_section(sc, 3, "up", "Zvýšiť rozlíšenie", "upscale")
+        ctk.CTkLabel(card, text="Lokálna AI zväčší a zostrí aktívnu vrstvu. Plátno a ostatné vrstvy sa zväčšia na "
+                                "rovnakú veľkosť. Obrázok sa nikam neodosiela.",
+                     text_color=TEXT_SOFT, font=F(12), wraplength=236, justify="left", anchor="w").grid(
+            row=1, column=0, sticky="w", padx=12, pady=(2, 8))
+
+        def lab(text, row):
+            ctk.CTkLabel(card, text=text, text_color=TEXT_SOFT, font=F(12), anchor="w").grid(
+                row=row, column=0, sticky="w", padx=12, pady=(4, 0))
+        lab("Model", 2)
+        self.up_model_var = tk.StringVar(value=AI_UPSCALE_MODELS["x4plus"]["label"])
+        Dropdown(card, self, [m["label"] for m in AI_UPSCALE_MODELS.values()], variable=self.up_model_var,
+                 command=lambda _v: None).grid(row=3, column=0, sticky="ew", padx=12)
+        lab("Zväčšenie", 4)
+        self.up_factor_var = tk.StringVar(value=UPSCALE_FACTORS[0][0])
+        Dropdown(card, self, [f[0] for f in UPSCALE_FACTORS], variable=self.up_factor_var,
+                 command=lambda _v: None).grid(row=5, column=0, sticky="ew", padx=12)
+        self.up_run = ctk.CTkButton(card, text="Zvýšiť rozlíšenie", height=34, corner_radius=4, font=F(13, True),
+                                    fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=ACCENT_TEXT,
+                                    command=self.up_start)
+        self.up_run.grid(row=6, column=0, sticky="ew", padx=12, pady=(12, 0))
+        self.up_bar = ctk.CTkProgressBar(card, height=6, corner_radius=3, progress_color=ACCENT)
+        self.up_bar.set(0)
+        self.up_bar.grid(row=7, column=0, sticky="ew", padx=12, pady=(10, 0))
+        self.up_msg = ctk.CTkLabel(card, text="Pripravené.", text_color=TEXT_SOFT, font=F(12), wraplength=236,
+                                   justify="left", anchor="w")
+        self.up_msg.grid(row=8, column=0, sticky="w", padx=12, pady=(4, 8))
+        note = ctk.CTkFrame(card, corner_radius=6, fg_color="transparent", border_width=1, border_color=ACCENT)
+        note.grid(row=9, column=0, sticky="ew", padx=8, pady=(4, 10))
+        ctk.CTkLabel(note, text="Pri prvom použití sa model stiahne z internetu (Real-ESRGAN x4 Plus približne "
+                                "64 MB, General približne 5 MB, Anime 6B približne 18 MB), preto musíš byť online. "
+                                "Potom už funguje aj bez internetu.",
+                     text_color=TEXT, font=F(12), wraplength=244, justify="left", anchor="w").pack(
+            padx=10, pady=8, anchor="w")
+
+    def _up_model_key(self):
+        for k, m in AI_UPSCALE_MODELS.items():
+            if m["label"] == self.up_model_var.get():
+                return k
+        return "x4plus"
+
+    def _up_factor(self):
+        for lab, k in UPSCALE_FACTORS:
+            if lab == self.up_factor_var.get():
+                return k
+        return 2
+
+    def up_set_busy(self, busy):
+        self.up_running = busy
+        self.up_run.configure(text="Zrušiť" if busy else "Zvýšiť rozlíšenie",
+                              fg_color=BTN_HOVER if busy else ACCENT,
+                              hover_color=BTN_BORDER if busy else ACCENT_HOVER,
+                              text_color=TEXT if busy else ACCENT_TEXT)
+        if busy:
+            self.busy_show(self.up_msg, self.up_start)
+            self.up_bar.configure(mode="indeterminate")
+            self.up_bar.start()
+        else:
+            self.busy_hide()
+            self.up_bar.stop()
+            self.up_bar.configure(mode="determinate")
+            self.up_bar.set(0)
+
+    def up_start(self):
+        if self.up_running:
+            self.up_cancel.set()
+            self.up_msg.configure(text="Ruším…")
+            return
+        if self.ai_running:
+            self.up_msg.configure(text="Beží odstraňovanie pozadia – počkaj, kým skončí.")
+            return
+        if self.st_running:
+            self.up_msg.configure(text="Beží zmena štýlu – počkaj, kým skončí.")
+            return
+        if self.stroke:
+            return
+        self.commit_pending()
+        layer = self.layer
+        if layer.img.getchannel("A").getbbox() is None:
+            self.up_msg.configure(text="Aktívna vrstva je prázdna – nie je čo zväčšiť.")
+            return
+        k = self._up_factor()
+        W, H = self.doc_size
+        if W * k > UP_MAX_SIDE or H * k > UP_MAX_SIDE or W * k * H * k > UP_MAX_PIXELS:
+            self.up_msg.configure(text="Výsledok by bol príliš veľký (najviac %d px na stranu a %d Mpx). "
+                                       "Zvoľ menšie zväčšenie." % (UP_MAX_SIDE, UP_MAX_PIXELS // 1_000_000))
+            return
+        self.up_target = layer
+        self.up_src_size = (W, H)
+        params = {"model": self._up_model_key(), "device": self._ai_device_key(), "factor": k}
+        self.up_queue = queue.Queue()
+        self.up_cancel = threading.Event()
+        self.up_set_busy(True)
+        self.up_msg.configure(text="Začínam…")
+        threading.Thread(target=self._up_worker,
+                         args=(self.up_queue, self.up_cancel, params, layer.img.copy()), daemon=True).start()
+        self.after(80, self._up_poll)
+
+    def _up_worker(self, q, cancel, params, img):
+        try:
+            spec = AI_UPSCALE_MODELS[params["model"]]
+            if not ai_model_ready(spec):
+                q.put(("msg", "Pripravujem model %s… (pri prvom použití)" % spec["short"]))
+                download_model(spec, lambda d, t: q.put(("dl", d, t)), cancel)
+            if cancel.is_set():
+                raise AICancelled()
+            q.put(("msg", "Zväčšujem obrázok (%s)…" % spec["short"]))
+            out = self.upscale_engine.upscale(params["model"], img, params["factor"], params["device"],
+                                              lambda d, t: q.put(("prog", d, t)), cancel)
+            q.put(("done", out, self.upscale_engine.summary()))
+        except AICancelled:
+            q.put(("cancel",))
+        except AIError as ex:
+            q.put(("error", str(ex)))
+        except Exception as ex:
+            q.put(("error", "Neočakávaná chyba: %s" % ex))
+
+    def _up_poll(self):
+        try:
+            while True:
+                m = self.up_queue.get_nowait()
+                kind = m[0]
+                if kind == "msg":
+                    self.up_bar.configure(mode="indeterminate")
+                    self.up_bar.start()
+                    self.up_msg.configure(text=m[1])
+                elif kind == "dl":
+                    d, t = m[1], m[2]
+                    if d < 0:
+                        self.up_msg.configure(text="Overujem stiahnutý model…")
+                    elif t > 0:
+                        self.up_bar.stop()
+                        self.up_bar.configure(mode="determinate")
+                        self.up_bar.set(d / float(t))
+                        self.up_msg.configure(text="Sťahujem model… %d / %d MB" % (d >> 20, t >> 20))
+                elif kind == "prog":
+                    d, t = m[1], m[2]
+                    self.up_bar.stop()
+                    self.up_bar.configure(mode="determinate")
+                    self.up_bar.set(d / float(max(1, t)))
+                    self.up_msg.configure(text="Zväčšujem… dlaždica %d / %d" % (d, t))
+                elif kind == "done":
+                    self.up_set_busy(False)
+                    self._up_apply(m[1], m[2] if len(m) > 2 else "")
+                    return
+                elif kind == "cancel":
+                    self.up_set_busy(False)
+                    self.up_msg.configure(text="Zrušené.")
+                    return
+                elif kind == "error":
+                    self.up_set_busy(False)
+                    self.up_msg.configure(text=m[1])
+                    return
+        except queue.Empty:
+            pass
+        self.after(80, self._up_poll)
+
+    def _up_apply(self, result, summary=""):
+        layer = self.up_target
+        if layer not in self.layers or self.doc_size != self.up_src_size:
+            self.up_msg.configure(text="Vrstva sa medzitým zmenila, skús to znova.")
+            return
+        tw, th = result.size
+        st = self.capture_state(heavy=True)
+        for L in self.layers:
+            if L is layer:
+                L.img = result
+            else:
+                L.img = L.img.resize((tw, th), LANCZOS)
+        self.push_entry(st)
+        self.fit = True
+        self.layout_view()
+        self.redraw()
+        self.rebuild_layers_ui()
+        self.up_msg.configure(text="Hotovo (%s). Plátno má teraz %d × %d px." % (summary, tw, th))
+        self.toast("Rozlíšenie zvýšené")
+
     MENU_ORDER = ("Súbor", "Úpravy", "Obrázok", "Vrstva", "AI Funkcie", "Zobraziť", "Pomocník")
     def _menu_items(self, label):
         n = len(self.layers)
@@ -1015,6 +1242,7 @@ class CrayonApp(
                     ("cmd", "Vložiť ako novú vrstvu", "Ctrl+Shift+V", lambda: self.do_paste(new_layer=True), True, None),
                     ("sep",),
                     ("cmd", "Vybrať všetko", "Ctrl+A", self.select_all, True, None),
+                    ("cmd", "Invertovať výber", "Ctrl+Shift+M", self.invert_selection, sel, "invert"),
                     ("sep",),
                     ("cmd", "Potvrdiť tvar / výber / orezanie", "Enter", self.confirm_pending, bool(self.pend), None),
                     ("cmd", "Zrušiť úpravu", "Esc", self.cancel_pending, bool(self.pend), None),
@@ -1027,6 +1255,7 @@ class CrayonApp(
         if label == "Vrstva":
             return [("cmd", "Nová vrstva", "", self.add_layer, True, "plus"),
                     ("cmd", "Duplikovať vrstvu", "Ctrl+J", self.duplicate_layer, True, "copy"),
+                    ("cmd", "Premenovať vrstvu", "F2", self.rename_layer, True, None),
                     ("sep",),
                     ("cmd", "Posunúť vyššie", "", lambda: self.move_layer(1), self.active < n - 1, "up"),
                     ("cmd", "Posunúť nižšie", "", lambda: self.move_layer(-1), self.active > 0, "down"),
@@ -1035,7 +1264,9 @@ class CrayonApp(
                     ("cmd", "Zmazať vrstvu", "", self.delete_layer, n > 1, "trash")]
         if label == "AI Funkcie":
             return [("cmd", "Odstrániť pozadie…", "", lambda: self.show_ai_section("bg"), True, "sparkle"),
-                    ("cmd", "Zmeniť štýl…", "", lambda: self.show_ai_section("style"), True, "brush")]
+                    ("cmd", "Zmeniť štýl…", "", lambda: self.show_ai_section("style"), True, "brush"),
+                    ("cmd", "Zvýšiť rozlíšenie…", "", lambda: self.show_ai_section("up"), True, "upscale"),
+                    ("cmd", "Inteligentná guma…", "", lambda: self.show_ai_section("erase"), True, "eraser")]
         if label == "Zobraziť":
             dark = self.mode == "dark"
             return [("cmd", "Priblížiť", "Ctrl +", lambda: self.zoom_by(1.25), True, None),
@@ -1148,11 +1379,18 @@ class CrayonApp(
             return [("cmd", "Vystrihnúť", "Ctrl+X", lambda: self.do_copy(cut=True), True, None),
                     ("cmd", "Kopírovať", "Ctrl+C", self.do_copy, True, None),
                     ("cmd", "Vložiť", "Ctrl+V", self.do_paste, True, None),
+                    ("cmd", "Invertovať výber", "Ctrl+Shift+M", self.invert_selection, True, "invert"),
                     ("cmd", "Vymazať výber", "Del", self.delete_selection, True, "trash"),
+                    ("cmd", "Inteligentná guma", "", self.erase_start, True, "eraser"),
                     ("sep",),
                     ("cmd", "Vybrať všetko", "Ctrl+A", self.select_all, True, None),
                     ("sep",),
                     ("cmd", "Potvrdiť výber", "Enter", self.commit_pending, True, None),
+                    ("cmd", "Zrušiť úpravu", "Esc", self.cancel_pending, True, None)]
+        if p and p["type"] == "shape" and hit:
+            return [("cmd", "Kopírovať tvar", "Ctrl+C", self.do_copy, True, "copy"),
+                    ("sep",),
+                    ("cmd", "Potvrdiť tvar", "Enter", self.confirm_pending, True, None),
                     ("cmd", "Zrušiť úpravu", "Esc", self.cancel_pending, True, None)]
         items = []
         if p:
@@ -1207,6 +1445,7 @@ class CrayonApp(
         for k in ("j", "J"):
             self.bind("<Control-%s>" % k, self._key(self.duplicate_layer))
         self.bind("<Delete>", self._key(self.delete_selection))
+        self.bind("<F2>", self._key(self.rename_layer))
         for tid, _lab, key in TOOLS:
             for k in (key.lower(), key.upper()):
                 self.bind("<KeyPress-%s>" % k, self._key(lambda t=tid: self.set_tool(t)))
@@ -1216,6 +1455,8 @@ class CrayonApp(
             self.bind("<Control-%s>" % k, self._key(self.do_copy))
         for k in ("a", "A"):
             self.bind("<Control-%s>" % k, self._key(self.select_all))
+        for k in ("m", "M"):
+            self.bind("<Control-Shift-%s>" % k, self._key(self.invert_selection))
         self.bind("<Control-v>", self._key(self.do_paste))
         self.bind("<Control-V>", self._key(lambda: self.do_paste(new_layer=True)))
         self.bind("<Control-Key-0>", self._key(self.zoom_fit))
@@ -1253,6 +1494,13 @@ class CrayonApp(
         info = {t[0]: t for t in TOOLS}[self.tool]
         self.opt_icon.configure(image=self.glyph(self.tool, 18))
         self.opt_name.configure(text=info[1])
+        self.invert_btn.pack_forget()
+        self.ratio_switch.pack_forget()
+        pend = self.pend
+        if pend and pend.get("type") == "sel":
+            if not pend.get("paste"):
+                self.invert_btn.pack(side="left", padx=(4, 8), pady=4, after=self.opt_name)
+            self.ratio_switch.pack(side="left", padx=(8, 0))
         for w in (self.opt_sep, self.size_box, self.fill_box, self.text_opts):
             w.pack_forget()
         if self.tool in ("fill", "picker", "select", "rectsel"):
@@ -1265,6 +1513,10 @@ class CrayonApp(
         self.size_box.pack(side="left")
         if self.tool in ("curve", "rect", "triangle", "ellipse", "star"):
             self.fill_box.pack(side="left", padx=(24, 0))
+    def _save_keep_ratio(self):
+        self.settings["pomer_stran"] = bool(self.keep_ratio.get())
+        save_settings(self.settings)
+        self.canvas.focus_set()
     def eff_width(self, tool=None):
         t = tool or self.tool
         s = self.size
@@ -1656,5 +1908,3 @@ class CrayonApp(
         c.create_text(x, y, text=text, fill="#f2f2f2", font=TKF(11), tags="toast",
                       width=max(100, int(2 * hw - 2 * hh)))
         self._toast_job = self.after(ms, lambda: c.delete("toast"))
-    SAVE_TYPES = ((".png", "Obrázok PNG", "*.png"), (".jpg", "Obrázok JPG", "*.jpg *.jpeg"),
-                  (".crn", "Projekt Crayon (.crn)", "*.crn"))

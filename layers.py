@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
-"""Správa vrstiev a histórie zmien aplikácie Crayon 1.2.
+"""Správa vrstiev a histórie zmien aplikácie Crayon 1.9.
 
 LayerMixin sa pripája k hlavnej triede CrayonApp v module app.py.
-Implementácia metód je prevzatá zo zdrojovej verzie 1.2.
 """
+
+import tkinter as tk
 
 import customtkinter as ctk
 from PIL import Image
@@ -11,12 +12,16 @@ from PIL import Image
 from config import (
     ACCENT, BTN, BTN_BORDER, BTN_HOVER, BTN_SELECTED, F, LANCZOS, TEXT,
 )
-from dialogs import ResizeDialog
+from dialogs import FIELD_BG, ResizeDialog
 from graphics import Layer, blank_layer, layer_thumb
+from localization import translate
 
 
 class LayerMixin:
     """Metódy pre vrstvy, ich panel a históriu krokov."""
+    _rename = None          # (vrstva, pole, popisok, pôvodne zobrazený názov), kým sa premenúva
+    NAME_MAX = 60
+
     @staticmethod
     def layer_opaque(layer):
         return layer.img.getchannel("A").getextrema()[0] == 255
@@ -53,7 +58,10 @@ class LayerMixin:
         self.set_dirty(True)
 
     def _swap_entry(self, e):
-        if e["t"] == "px":
+        if e["t"] == "name":
+            L = e["layer"]
+            e["name"], L.name = L.name, e["name"]
+        elif e["t"] == "px":
             L = e["layer"]
             cur = L.img.crop(e["box"])
             L.img.paste(e["img"], e["box"])
@@ -71,6 +79,7 @@ class LayerMixin:
         self.set_dirty(True)
 
     def do_undo(self):
+        self._finish_rename()
         if self.stroke or self.pdrag:
             return
         if self.pend:
@@ -84,6 +93,7 @@ class LayerMixin:
         self._after_history_change()
 
     def do_redo(self):
+        self._finish_rename()
         if self.stroke or self.pend or not self.redo_stack:
             return
         e = self.redo_stack.pop()
@@ -99,7 +109,66 @@ class LayerMixin:
                 self._eye[visible] = self.glyph("eye_off", 18, "#9a9a9a", "#6f6f6f")
         return self._eye[visible]
 
+    def commit_pending(self):
+        self._finish_rename()
+        super().commit_pending()
+
+    def rename_layer(self, i=None):
+        """Premenovanie priamo v zozname: Enter alebo klik inam = potvrdiť, Esc = zrušiť."""
+        if self.stroke or self.pdrag:
+            return
+        self.commit_pending()
+        if i is not None:
+            self.active = i
+        self.show_tab("layers")
+        self.refresh_layer_styles()
+        layer = self.layer
+        row, _thumb, label, _eye = self.row_widgets[id(layer)]
+        shown = translate(layer.name)
+        label.pack_forget()
+        ent = ctk.CTkEntry(row, width=70, height=26, corner_radius=4, font=F(12, True), fg_color=FIELD_BG,
+                           border_width=1, border_color=ACCENT, text_color=TEXT)
+        ent.pack(side="left", fill="x", expand=True, padx=(0, 6))
+        ent.insert(0, shown)
+        self._rename = (layer, ent, label, shown)
+        for seq in ("<Return>", "<KP_Enter>"):
+            ent.bind(seq, lambda e: self._end_rename_key())
+        ent.bind("<Escape>", lambda e: self._end_rename_key(cancel=True))
+        for seq in ("<Control-z>", "<Control-Z>", "<Control-y>", "<Control-Y>"):
+            ent.bind(seq, lambda e: "break")
+        ent.bind("<FocusOut>", lambda e: self._finish_rename())
+
+        def focus():
+            if self._rename and self._rename[1] is ent:
+                ent.focus_set()
+                ent.select_range(0, "end")
+                ent.icursor("end")
+        self.after(30, focus)
+
+    def _end_rename_key(self, cancel=False):
+        self._finish_rename(cancel)
+        self.canvas.focus_set()
+        return "break"                  # Enter / Esc nesmú zasiahnuť plátno
+
+    def _finish_rename(self, cancel=False):
+        if self._rename is None:
+            return
+        layer, ent, label, shown = self._rename
+        self._rename = None
+        try:
+            new = ent.get().strip()[:self.NAME_MAX]
+            ent.destroy()
+            label.pack(side="left", fill="x", expand=True, padx=(0, 6))
+        except tk.TclError:
+            return
+        if cancel or not new or new == shown or layer not in self.layers:
+            return
+        self.push_entry({"t": "name", "layer": layer, "name": layer.name})
+        layer.name = new
+        label.configure(text=new)
+
     def rebuild_layers_ui(self):
+        self._finish_rename()
         for w in self.layer_list.winfo_children():
             w.destroy()
         self.row_widgets = {}
@@ -117,6 +186,7 @@ class LayerMixin:
             name.pack(side="left", fill="x", expand=True, padx=(0, 6))
             for wdg in (row, thumb, name):
                 wdg.bind("<Button-1>", lambda e, i=i: self.select_layer(i))
+                wdg.bind("<Double-Button-1>", lambda e, i=i: self.rename_layer(i))
             self.row_widgets[id(L)] = (row, thumb, name, eye)
             self.update_thumb(L)
         self.refresh_layer_styles()

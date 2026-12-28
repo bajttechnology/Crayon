@@ -94,6 +94,19 @@ _SK_EN = {
     "Zelená": "Green",
     "Modrá": "Blue",
     "Ostrosť": "Sharpness",
+    "Rozmazanie (px)": "Blur (px)",
+    "Veľkosť mozaiky (px)": "Mosaic Cell Size (px)",
+    "Sila rozmazania v pixeloch; úprava sa zobrazuje v živom náhľade.": (
+        "Blur strength in pixels; the adjustment is shown in the live preview."
+    ),
+    "Veľkosť štvorcových buniek mozaiky v pixeloch; úprava sa zobrazuje v živom náhľade.": (
+        "Mosaic square-cell size in pixels; the adjustment is shown in the live preview."
+    ),
+    "Invertovať výber": "Invert Selection",
+    "Invertovať výber (Ctrl+Shift+M)": "Invert Selection (Ctrl+Shift+M)",
+    "Kopírovať tvar": "Copy Shape",
+    "Tvar skopírovaný  (%d × %d px)": "Shape copied  (%d × %d px)",
+    "Výber bol invertovaný": "Selection inverted",
     "Obnoviť": "Reset",
     "Rýchle úpravy": "Quick Fixes",
     "Čiernobiele": "Black & White",
@@ -288,7 +301,13 @@ _SK_EN = {
     "Otvoriť": "Open",
     "Projekty a obrázky": "Projects and Images",
     "Projekt Crayon (.crn)": "Crayon Project (.crn)",
-    "Kresba z Pastelky (.pstk)": "Pastelka Drawing (.pstk)",
+    "Premenovať vrstvu": "Rename Layer",
+    "Svetlá": "Highlights",
+    "Tiene": "Shadows",
+    "Pri ťahaní rohového úchytu výberu sa zachová pomer strán. Shift to dočasne prepne.": (
+        "Keeps the aspect ratio while dragging a corner handle of the selection. Shift temporarily toggles it."
+    ),
+    "Toto nie je projekt Crayon.": "This is not a Crayon project.",
     "Obrázok PNG": "PNG Image",
     "Obrázok JPG": "JPG Image",
     "Bitmapa": "Bitmap",
@@ -494,7 +513,51 @@ _SK_EN = {
     "Tmavý motív": "Dark Theme",
 }
 
+# formáty súborov a okná s upozorneniami (1.7)
+_SK_EN.update({
+    "Obrázok WEBP": "WEBP Image",
+    "Obrázok GIF": "GIF Image",
+    "Obrázok TIFF": "TIFF Image",
+    "Ikona ICO": "ICO Icon",
+    "Obrázok TGA": "TGA Image",
+    "Dokument PDF": "PDF Document",
+    "Obrázok AVIF": "AVIF Image",
+    "Nepodporovaný formát súboru: %s": "Unsupported file format: %s",
+    "Tento formát nepodporuje priehľadnosť – priehľadné miesta sú biele": (
+        "This format does not support transparency – transparent areas will be white"
+    ),
+    "Súbor sa nenašiel": "File Not Found",
+    "„%s“ sa nenašiel a odstránil sa zo zoznamu nedávnych projektov.": (
+        "“%s” was not found and has been removed from the recent projects list."
+    ),
+    "Našla sa automaticky uložená kresba": "Autosaved Drawing Found",
+    "Pochádza z predchádzajúceho spustenia. Chceš ju obnoviť?": (
+        "It is from your previous session. Would you like to restore it?"
+    ),
+    "Obnoviť kresbu": "Restore",
+    "Zahodiť": "Discard",
+    "Zálohu sa nepodarilo otvoriť.": "Could not open the recovery file.",
+    "Spojiť vrstvy pri ukladaní?": "Merge layers when saving?",
+    "Formát %s spojí všetky vrstvy do jednej, takže ich už nebudeš môcť samostatne upravovať.\n\nAk ich chceš zachovať, ulož kresbu ako projekt Crayon (.crn).": (
+        "The %s format merges all layers into one, so you will no longer be able to edit them separately.\n\nTo keep them, save the drawing as a Crayon project (.crn)."
+    ),
+    "Uložiť aj tak": "Save Anyway",
+    "SVG sa nepodarilo otvoriť.": "Could not open the SVG.",
+    "Súbor nie je platné SVG.": "The file is not a valid SVG.",
+    "Tento súbor sa nepodarilo otvoriť.": "Could not open this file.",
+    "Kresbu sa nepodarilo uložiť.": "Could not save the drawing.",
+    "Súbor už existuje": "File Already Exists",
+    "„%s“ už existuje. Chceš ho nahradiť?": "“%s” already exists. Do you want to replace it?",
+    "Nahradiť": "Replace",
+    "Obnovená kresba": "Recovered Drawing",
+    "Fotky RAW": "RAW Photos",
+    "Na otváranie fotiek RAW chýba knižnica rawpy. Nainštaluj ju príkazom:  python -m pip install rawpy": (
+        "The rawpy package is required to open RAW photos. Install it with:  python -m pip install rawpy"
+    ),
+})
+
 _EN_SK = {english: slovak for slovak, english in _SK_EN.items()}
+_EN_SK.pop("Crayon", None)          # názov programu je vo všetkých jazykoch rovnaký (nástroj Pastelka ostáva)
 _format_token = re.compile(r"%(?:%|(?:\d+)?(?:\.\d+)?[sdif])")
 
 

@@ -6,8 +6,9 @@ pôvodnú logiku verzie 1.2; tento modul nebuduje samotné používateľské roz
 """
 
 import math
+import os
 
-from PIL import ImageTk
+from PIL import Image, ImageTk
 
 from config import (
     BILINEAR,
@@ -20,7 +21,8 @@ from config import (
     WORKSPACE,
     save_settings,
 )
-from graphics import checker_image, compose_layers, has_transparency
+from graphics import checker_image, has_transparency
+from svg_import import render_svg_view
 
 
 class CanvasViewMixin:
@@ -227,10 +229,6 @@ class CanvasViewMixin:
             W, H = self.doc_size
             s = self.scale
             cw, ch = self._canvas_size()
-            if not (keep_comp and self._comp is not None and self._comp.size == (W, H)):
-                self._comp = compose_layers(self.layers, transparent=True)
-                self._comp_alpha = has_transparency(self._comp)
-            comp = self._comp
             dw, dh = W * s, H * s
             c.create_rectangle(self.ox + 5, self.oy + 6, self.ox + dw + 5, self.oy + dh + 6,
                                fill=SHADOW[self.mode], outline="", tags="shadow")
@@ -243,17 +241,60 @@ class CanvasViewMixin:
                 ow, oh = sx1 - sx0, sy1 - sy0
                 box = ((sx0 - self.ox) / s, (sy0 - self.oy) / s, (sx1 - self.ox) / s, (sy1 - self.oy) / s)
                 box = (max(0.0, box[0]), max(0.0, box[1]), min(float(W), box[2]), min(float(H), box[3]))
-                if s >= 2.0:
-                    method = NEAREST                        # pri veľkom priblížení vidno ostré pixely
-                elif s > 1.0:
-                    method = BILINEAR
-                else:
-                    method = LANCZOS
-                if box[2] - box[0] < 0.5 or box[3] - box[1] < 0.5:
-                    img = comp.crop((int(box[0]), int(box[1]), int(box[0]) + 1, int(box[1]) + 1)).resize((ow, oh), NEAREST)
-                else:
-                    img = comp.resize((ow, oh), method, box=box)
-                if self._comp_alpha:
+                img = Image.new("RGBA", (ow, oh), (0, 0, 0, 0))
+                for layer in self.layers:
+                    if not layer.visible:
+                        continue
+                    # do 100 % stačí hotový raster; vektor sa prekresľuje až pri väčšom priblížení
+                    if getattr(layer, "svg_source", None) and s > 1.0:
+                        try:
+                            segment = render_svg_view(
+                                layer.svg_source,
+                                (W, H),
+                                box,
+                                (ow, oh),
+                                native=layer.svg_native or (W, H),
+                                resources_dir=os.path.dirname(layer.svg_path) if layer.svg_path else None,
+                            )
+                        except Exception:
+                            segment = None
+                            raster = layer.img
+                            if raster.size != (W, H):
+                                raster = raster.resize((W, H), LANCZOS)
+                            if box[2] - box[0] < 0.5 or box[3] - box[1] < 0.5:
+                                segment = raster.crop(
+                                    (int(box[0]), int(box[1]), int(box[0]) + 1, int(box[1]) + 1)
+                                ).resize((ow, oh), NEAREST)
+                            else:
+                                segment = raster.resize((ow, oh), LANCZOS, box=box)
+                        if segment is not None:
+                            if layer.opacity < 0.999:
+                                segment = segment.copy()
+                                segment.putalpha(segment.getchannel("A").point(
+                                    [int(v * layer.opacity) for v in range(256)]))
+                            img.alpha_composite(segment)
+                    else:
+                        raster = layer.img
+                        if raster.size != (W, H):
+                            raster = raster.resize((W, H), LANCZOS)
+                        if s >= 2.0:
+                            method = NEAREST
+                        elif s > 1.0:
+                            method = BILINEAR
+                        else:
+                            method = LANCZOS
+                        if box[2] - box[0] < 0.5 or box[3] - box[1] < 0.5:
+                            segment = raster.crop(
+                                (int(box[0]), int(box[1]), int(box[0]) + 1, int(box[1]) + 1)
+                            ).resize((ow, oh), NEAREST)
+                        else:
+                            segment = raster.resize((ow, oh), method, box=box)
+                        if layer.opacity < 0.999:
+                            segment = segment.copy()
+                            segment.putalpha(segment.getchannel("A").point(
+                                [int(v * layer.opacity) for v in range(256)]))
+                        img.alpha_composite(segment)
+                if has_transparency(img):
                     key = (ow, oh, self.mode)
                     if getattr(self, "_chk_key", None) != key:
                         self._chk_key = key

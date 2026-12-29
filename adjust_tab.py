@@ -2,8 +2,9 @@
 """Korekcie obrázka (expozícia, kontrast, sýtosť, pomer RGB, ...) pre Crayon 1.9.
 
 AdjustMixin pridáva záložku Korekcie. Posuvníky ukazujú živý náhľad na aktívnej vrstve;
-výsledok sa potvrdí tlačidlom Použiť alebo automaticky pri ďalšej akcii (kreslenie, zmena vrstvy,
-uloženie...). Späť (Ctrl+Z) počas úprav náhľad zahodí.
+výsledok sa potvrdí tlačidlom Použiť. Ak je zapnuté automatické použitie, potvrdí sa aj sám pri odchode
+zo záložky alebo pri ďalšej akcii (kreslenie, zmena vrstvy, uloženie...). Ak je vypnuté, náhľad sa vtedy
+iba skryje a posuvníky si hodnoty pamätajú. Späť (Ctrl+Z) počas náhľadu ho zahodí.
 """
 
 import tkinter as tk
@@ -12,6 +13,7 @@ import customtkinter as ctk
 from PIL import Image, ImageChops, ImageEnhance, ImageFilter, ImageOps, ImageStat
 
 from config import ACCENT, ACCENT_HOVER, ACCENT_TEXT, BILINEAR, BTN_BORDER, BTN_HOVER, F, NEAREST, PANEL, TEXT, TEXT_SOFT, TKF
+from config import save_settings
 from dialogs import FIELD_BG, Tooltip
 from localization import translate
 
@@ -210,8 +212,17 @@ class AdjustMixin:
                         except Exception:
                             pass
                     sl._canvas.bind(seq, lambda e, s=sc: self._adj_wheel(s, e))
+        self.adj_auto = tk.BooleanVar(value=bool(self.settings.get("korekcie_auto", True)))
+        auto = ctk.CTkCheckBox(sc, text="Použiť automaticky", variable=self.adj_auto, command=self._adj_auto_changed,
+                               text_color=TEXT, font=F(12), checkbox_width=18, checkbox_height=18, corner_radius=3,
+                               fg_color=ACCENT, hover_color=ACCENT_HOVER, border_width=2)
+        auto.grid(row=r, column=0, sticky="w", padx=12, pady=(16, 0))
+        Tooltip(auto, lambda: translate(
+            "Zapnuté: korekcie sa použijú pri odchode zo záložky alebo pri ďalšej akcii. "
+            "Vypnuté: použijú sa iba tlačidlom Použiť."))
+        r += 1
         brow = ctk.CTkFrame(sc, fg_color="transparent")
-        brow.grid(row=r, column=0, sticky="ew", padx=12, pady=(16, 0))
+        brow.grid(row=r, column=0, sticky="ew", padx=12, pady=(10, 0))
         r += 1
         brow.grid_columnconfigure((0, 1), weight=1)
         ctk.CTkButton(brow, text="Použiť", height=32, corner_radius=4, font=F(13, True), fg_color=ACCENT,
@@ -286,7 +297,8 @@ class AdjustMixin:
         layer = self.layer
         if layer.img.getchannel("A").getbbox() is None:
             self.adj_msg.configure(text="Aktívna vrstva je prázdna – nie je čo upravovať.")
-            self._adj_zero_all()
+            if self.adj_auto.get():
+                self._adj_zero_all()
             return False
         self.adj_msg.configure(text="")
         self.ensure_active_visible()
@@ -308,17 +320,53 @@ class AdjustMixin:
         self.redraw()
         self.update_thumb(layer)
 
-    def adj_commit(self):
-        """Potvrdí náhľad do histórie. Vráti True, ak sa niečo použilo."""
+    def _adj_suspend(self):
+        """Skryje náhľad bez použitia; hodnoty posuvníkov ostanú."""
+        if self._adj_job is not None:
+            self.after_cancel(self._adj_job)
+            self._adj_job = None
+        a, self.adj = self.adj, None
+        if a is not None and a["layer"] in self.layers:
+            a["layer"].img = a["base"]
+            self.update_thumb(a["layer"])
+            self.redraw()
+
+    def _adj_restore(self):
+        """Znova zobrazí náhľad zapamätaných hodnôt (ak na plátne nič nie je rozpracované)."""
+        if self.adj is None and not (self.stroke or self.pdrag or self.pend) and not is_default(self.adj_params()):
+            self._adj_preview()
+
+    def adj_tab_changed(self, old, new):
+        if old == "adjust" and new != "adjust":
+            if self.adj is not None or self._adj_job is not None:
+                self.adj_commit()                   # použije, alebo iba skryje (podľa zaškrtnutia)
+        elif new == "adjust" and old != "adjust" and not self.adj_auto.get():
+            self._adj_restore()
+
+    def _adj_auto_changed(self):
+        self.settings["korekcie_auto"] = bool(self.adj_auto.get())
+        save_settings(self.settings)
+        if self.adj_auto.get():
+            self._adj_restore()
+
+    def adj_commit(self, force=False):
+        """Potvrdí náhľad do histórie. Vráti True, ak sa niečo použilo.
+
+        force = tlačidlo Použiť; inak sa pri vypnutom automatickom použití náhľad iba skryje."""
+        if not (force or self.adj_auto.get()):
+            self._adj_suspend()
+            return False
         if self._adj_job is not None:
             self.after_cancel(self._adj_job)
             self._adj_job = None
             self._adj_preview()
         a, self.adj = self.adj, None
+        if a is None or a["layer"] not in self.layers:
+            if self.adj_auto.get():
+                self._adj_zero_all()
+            return False
         p = self.adj_params()
         self._adj_zero_all()
-        if a is None or a["layer"] not in self.layers:
-            return False
         layer = a["layer"]
         if is_default(p):
             layer.img = a["base"]
@@ -342,7 +390,9 @@ class AdjustMixin:
             self.redraw()
 
     def adj_apply(self):
-        if self.adj_commit():
+        if self._adj_job is None:
+            self._adj_restore()                     # náhľad mohol byť skrytý inou akciou
+        if self.adj_commit(force=True):
             self.toast("Korekcia použitá")
 
     def adj_quick(self, kind):
@@ -360,9 +410,30 @@ class AdjustMixin:
         layer.img.paste(out, (0, 0))
         self.update_thumb(layer)
         self.redraw()
+        self._adj_restore()                         # zapamätané posuvníky sa zobrazia nad výsledkom
         self.toast("Korekcia použitá")
 
     # ---------- napojenie na históriu a potvrdzovanie ----------
+    def reset_document(self, *args, **kwargs):
+        if self._adj_job is not None:
+            self.after_cancel(self._adj_job)
+            self._adj_job = None
+        self.adj = None
+        self._adj_zero_all()                        # nový dokument začína s vynulovanými posuvníkmi
+        super().reset_document(*args, **kwargs)
+
+    def _autosave_now(self):
+        a = self.adj
+        if a is None or self.adj_auto.get():
+            super()._autosave_now()
+            return
+        layer, preview = a["layer"], a["layer"].img
+        layer.img = a["base"]                       # nepoužitý náhľad sa do súboru neukladá
+        try:
+            super()._autosave_now()
+        finally:
+            layer.img = preview
+
     def commit_pending(self):
         if self.adj is not None or self._adj_job is not None:
             self.adj_commit()

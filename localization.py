@@ -302,6 +302,13 @@ _SK_EN = {
     "Projekty a obrázky": "Projects and Images",
     "Projekt Crayon (.crn)": "Crayon Project (.crn)",
     "Premenovať vrstvu": "Rename Layer",
+    "Premenovať vrstvu (F2)": "Rename Layer (F2)",
+    "Použiť automaticky": "Apply automatically",
+    "Zapnuté: korekcie sa použijú pri odchode zo záložky alebo pri ďalšej akcii. "
+    "Vypnuté: použijú sa iba tlačidlom Použiť.": (
+        "On: adjustments are applied when you leave the tab or take another action. "
+        "Off: they are applied only with the Apply button."
+    ),
     "Svetlá": "Highlights",
     "Tiene": "Shadows",
     "Pri ťahaní rohového úchytu výberu sa zachová pomer strán. Shift to dočasne prepne.": (

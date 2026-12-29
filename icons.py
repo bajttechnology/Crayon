@@ -427,6 +427,15 @@ def _g_copy(d, ink):
     d.line([(168, 44), (52, 44), (52, 160)], fill=ink, width=16, joint="curve")
     d.rectangle((92, 88, 208, 212), outline=ink, width=16)
 
+def _g_rename(d, ink):
+    """Textové pole s kurzorom (premenovanie)."""
+    d.line([(132, 76), (28, 76), (28, 180), (132, 180)], fill=ink, width=16, joint="curve")
+    d.line([(196, 76), (228, 76), (228, 180), (196, 180)], fill=ink, width=16, joint="curve")
+    d.line([(164, 48), (164, 208)], fill=ink, width=16)
+    d.line([(136, 40), (192, 40)], fill=ink, width=16)
+    d.line([(136, 216), (192, 216)], fill=ink, width=16)
+    d.line([(64, 128), (116, 128)], fill=ink, width=16)
+
 def _g_invert(d, ink):
     """Invertovaný výber: okolie je vyplnené (vybrané), stred ostal prázdny; okraj je čiarkovaný."""
     for p0 in (16, 76, 136, 196):                       # čiarkovaný obrys výberu
@@ -451,7 +460,7 @@ GLYPHS = {
     "select": _g_select, "rectsel": _g_rectsel, "pencil": _g_pencil, "brush": _g_brush, "crayon": _g_crayon, "fixka": _g_fixka, "marker": _g_marker,
     "spray": _g_spray, "eraser": _g_eraser, "fill": _g_fill, "picker": _g_picker, "line": _g_line,
     "curve": _g_curve, "rect": _g_rect, "triangle": _g_triangle, "ellipse": _g_ellipse, "star": _g_star,
-    "copy": _g_copy, "invert": _g_invert, "crop": _g_crop, "upscale": _g_upscale,
+    "copy": _g_copy, "rename": _g_rename, "invert": _g_invert, "crop": _g_crop, "upscale": _g_upscale,
     "undo": _g_undo, "plus": _g_plus, "trash": _g_trash, "up": _g_up, "down": _g_down, "merge": _g_merge,
     "eye": _g_eye, "eye_off": _g_eye_off, "layers": _g_layers, "sparkle": _g_sparkle,
     "text": _g_text, "align_left": _g_align_left, "align_center": _g_align_center, "align_right": _g_align_right,

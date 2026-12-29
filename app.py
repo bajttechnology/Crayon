@@ -419,7 +419,8 @@ class CrayonApp(
                 fr.tkraise()
             self.tab_btns[k].configure(text_color=TEXT if k == key else TEXT_SOFT)
             self.tab_marks[k].configure(fg_color=ACCENT if k == key else "transparent")
-        self.cur_tab = key
+        old, self.cur_tab = self.cur_tab, key
+        self.adj_tab_changed(old, key)
         if key == "ai":
             self.ai_refresh_status()
         elif key == "adjust":
@@ -437,7 +438,7 @@ class CrayonApp(
         ctk.CTkLabel(orow, text="Nepriehľadnosť", text_color=TEXT_SOFT, font=F(12)).pack(side="left")
         self.opacity_label = ctk.CTkLabel(orow, text="100 %", text_color=TEXT, font=F(12, True))
         self.opacity_label.pack(side="right")
-        self.opacity_slider = ctk.CTkSlider(ctrl, from_=5, to=100, number_of_steps=95, command=self.on_opacity,
+        self.opacity_slider = ctk.CTkSlider(ctrl, from_=0, to=100, number_of_steps=100, command=self.on_opacity,
                                             button_color=ACCENT, button_hover_color=ACCENT_HOVER,
                                             progress_color=ACCENT, height=16)
         self.opacity_slider.set(100)
@@ -446,6 +447,7 @@ class CrayonApp(
         brow.grid(row=2, column=0, sticky="ew")
         for g, cmd, tip in (("plus", self.add_layer, "Nová vrstva"),
                             ("copy", self.duplicate_layer, "Duplikovať vrstvu (Ctrl+J)"),
+                            ("rename", self.rename_layer, "Premenovať vrstvu (F2)"),
                             ("up", lambda: self.move_layer(1), "Posunúť vrstvu vyššie"),
                             ("down", lambda: self.move_layer(-1), "Posunúť vrstvu nižšie"),
                             ("merge", self.merge_down, "Spojiť s nižšou vrstvou"),
